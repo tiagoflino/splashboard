@@ -89,7 +89,8 @@ ERROR_ALERTS = {
     "capacity_exhausted": (
         "capacity_exhausted",
         "Request refused: not enough memory for its context",
-        "Lower the context limit, raise --max-memory or enable the SSD cache",
+        "Shorten the conversation, or raise the memory limit (--max-memory) if one is set "
+        "below this Mac's memory. A lower context limit frees no memory a lone request lacks.",
     ),
     "resource_timeout": (
         "resource_timeout",
@@ -134,6 +135,18 @@ SSD_ERROR_MESSAGES = (
     ("whose daily write budget (--max-cache-disk-writes) is spent", "kv_write_budget"),
     ("of the SSD cache, which may hold active_limit_bytes=", "kv_disk_quota"),
     ("could not be read from the SSD cache", "kv_unreadable"),
+)
+# From Splash 1.8.0 a request that does not fit even alone is answered as a prompt over
+# the context (400 context_length_exceeded, "prompt does not fit in …" or, on Messages,
+# "prompt is too long: … do not fit in …"), so that coding agents compact and retry; the
+# engine's own code stays in its console. Which one it was, by what the message names
+# (splash/server/errors.py CapacityError, CAPACITY_REMEDIES), first match first.
+CAPACITY_MESSAGES = (
+    ("which reopens the SSD cache that stopped taking writes", "capacity_exhausted", True),
+    ("fit in the SSD cache", "kv_disk_quota", False),
+    ("the SSD cache holds for it now", "kv_disk_quota", False),
+    ("fit in this server's memory", "capacity_exhausted", False),
+    ("this server's memory holds for it now", "capacity_exhausted", False),
 )
 # capacity_exhausted and resource_timeout with an SSD cache cause rather than memory.
 SSD_CAUSES = {
@@ -922,6 +935,7 @@ class ProxyPipeline:
                     "prefix_tokens": capture.prefix_tokens,
                     "state_source": capture.state_source,
                     "lost_state": capture.lost_state,
+                    "reuse_end": capture.reuse_end,
                     "completion_tokens": capture.completion_tokens,
                     "ttft_ms": capture.ttft_ms,
                     "prompt_ms": capture.prompt_ms,
@@ -958,11 +972,16 @@ class ProxyPipeline:
                 source="proxy",
             )
             return
+        closed_disk = False
+        if code in (None, "", "context_length_exceeded", "invalid_request_error"):
+            found = next(((c, d) for phrase, c, d in CAPACITY_MESSAGES if phrase in text), None)
+            if found is not None:
+                code, closed_disk = found
         if code not in ERROR_ALERTS:
             code = next((c for phrase, c in SSD_ERROR_MESSAGES if phrase in text), code)
         entry = ERROR_ALERTS.get(code or "")
         cause = SSD_CAUSES.get(code or "")
-        if cause is not None and cause[0] in text:
+        if cause is not None and (closed_disk or cause[0] in text):
             entry = (code or "", cause[1], cause[2])
         if entry is not None:
             condition, title, message = entry

@@ -127,6 +127,10 @@ def inject(
 # Usage capture ------------------------------------------------------------------
 
 
+# server/backend.py REUSE_ENDS (Splash 1.8.0).
+REUSE_ENDS = ("nothing_matched", "prefix_end", "kv_without_state", "disk_read_failed")
+
+
 @dataclass
 class UsageCapture:
     """Reads usage, timings and errors from a response as it streams past."""
@@ -143,6 +147,9 @@ class UsageCapture:
     prefix_tokens: int | None = None
     state_source: str | None = None
     lost_state: bool | None = None
+    # Why its reuse stopped (Splash 1.8.0): nothing matched, at a cached prompt
+    # part's end, KV matched past the last state, or an SSD read failed.
+    reuse_end: str | None = None
     completion_tokens: int | None = None
     prompt_ms: float | None = None
     predicted_ms: float | None = None
@@ -272,6 +279,9 @@ class UsageCapture:
             lost = holder.get("lost_state")
             if isinstance(lost, bool):
                 self.lost_state = lost
+            end = holder.get("reuse_end")
+            if isinstance(end, str) and end in REUSE_ENDS:
+                self.reuse_end = end
 
     def _timings(self, timings: Any) -> None:
         """llama-server-style timings (server/metrics.py `timings_dict`): Chat and

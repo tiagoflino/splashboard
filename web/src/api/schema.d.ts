@@ -2398,7 +2398,7 @@ export interface components {
              * Family
              * @enum {string}
              */
-            family: "Qwen3.8-27B" | "Qwen3.6-35B-A3B" | "Qwen3.5-122B-A10B" | "Qwen3.8-Flash-Next" | "Flint" | "Inkling-2-Mini";
+            family: "Qwen4-35B-A3B" | "Qwen3.8-27B" | "Qwen3.6-35B-A3B" | "Qwen3.5-122B-A10B" | "Qwen3.8-Flash-Next" | "Flint" | "Inkling-2-Mini";
             /**
              * Format
              * @enum {string}
@@ -2447,7 +2447,7 @@ export interface components {
              * Family
              * @enum {string}
              */
-            family: "Qwen3.8-27B" | "Qwen3.6-35B-A3B" | "Qwen3.5-122B-A10B" | "Qwen3.8-Flash-Next" | "Flint" | "Inkling-2-Mini";
+            family: "Qwen4-35B-A3B" | "Qwen3.8-27B" | "Qwen3.6-35B-A3B" | "Qwen3.5-122B-A10B" | "Qwen3.8-Flash-Next" | "Flint" | "Inkling-2-Mini";
             /** Label */
             label: string;
             /** Groups */
@@ -3127,7 +3127,7 @@ export interface components {
             support: "supported" | "untested" | "too_old" | "unknown";
             /**
              * Supported Range
-             * @default >=1.7.3 <1.8.0
+             * @default >=1.8.0 <1.9.0
              */
             supported_range: string;
             /** Banner */
@@ -3432,7 +3432,7 @@ export interface components {
              * @default int8
              * @enum {string}
              */
-            kv_format: "int8" | "bf16";
+            kv_format: "int8" | "bf16" | "nvfp4";
             /**
              * State Format
              * @default fp32
@@ -3445,8 +3445,38 @@ export interface components {
              * @enum {string}
              */
             cached_states: "int8" | "exact";
-            /** Activations */
-            activations?: ("auto" | "bf16") | null;
+            /**
+             * Activations
+             * @default default
+             * @enum {string}
+             */
+            activations: "default" | "auto" | "bf16";
+            /**
+             * Weights
+             * @default original
+             * @enum {string}
+             */
+            weights: "original" | "auto";
+            /**
+             * Ple File Cache
+             * @default false
+             */
+            ple_file_cache: boolean;
+            /**
+             * Cache History Spacing
+             * @default 8K
+             */
+            cache_history_spacing: string;
+            /**
+             * Strict Thinking
+             * @default false
+             */
+            strict_thinking: boolean;
+            /**
+             * Shutdown Timeout
+             * @default 5
+             */
+            shutdown_timeout: string;
             /** Chat Template File */
             chat_template_file?: string | null;
             /**
@@ -3634,7 +3664,7 @@ export interface components {
              */
             kind: "model" | "draft";
             /** Family */
-            family?: ("Qwen3.8-27B" | "Qwen3.6-35B-A3B" | "Qwen3.5-122B-A10B" | "Qwen3.8-Flash-Next" | "Flint" | "Inkling-2-Mini") | null;
+            family?: ("Qwen4-35B-A3B" | "Qwen3.8-27B" | "Qwen3.6-35B-A3B" | "Qwen3.5-122B-A10B" | "Qwen3.8-Flash-Next" | "Flint" | "Inkling-2-Mini") | null;
         };
         /** ImportCandidates */
         ImportCandidates: {
@@ -3667,7 +3697,7 @@ export interface components {
              */
             badge: "compatible" | "text_only" | "incompatible" | "not_clef_accurate" | "checking";
             /** Family */
-            family?: ("Qwen3.8-27B" | "Qwen3.6-35B-A3B" | "Qwen3.5-122B-A10B" | "Qwen3.8-Flash-Next" | "Flint" | "Inkling-2-Mini") | null;
+            family?: ("Qwen4-35B-A3B" | "Qwen3.8-27B" | "Qwen3.6-35B-A3B" | "Qwen3.5-122B-A10B" | "Qwen3.8-Flash-Next" | "Flint" | "Inkling-2-Mini") | null;
             /** Format */
             format?: ("mlx" | "gguf" | "legacy") | null;
             /** Checkpoint */
@@ -3710,7 +3740,7 @@ export interface components {
             /** Variant */
             variant?: string | null;
             /** Family */
-            family?: ("Qwen3.8-27B" | "Qwen3.6-35B-A3B" | "Qwen3.5-122B-A10B" | "Qwen3.8-Flash-Next" | "Flint" | "Inkling-2-Mini") | null;
+            family?: ("Qwen4-35B-A3B" | "Qwen3.8-27B" | "Qwen3.6-35B-A3B" | "Qwen3.5-122B-A10B" | "Qwen3.8-Flash-Next" | "Flint" | "Inkling-2-Mini") | null;
             /**
              * Format
              * @enum {string}
@@ -3866,16 +3896,12 @@ export interface components {
             pages_free?: number | null;
             /** Pages Allocated */
             pages_allocated?: number | null;
-            /** Window Trim */
-            window_trim?: boolean | null;
-            /** Window Full Pages */
-            window_full_pages?: number | null;
-            /** Window Slim Pages */
-            window_slim_pages?: number | null;
-            /** Window Slim Bytes */
-            window_slim_bytes?: number | null;
-            /** Window Trimmed Pages */
-            window_trimmed_pages?: number | null;
+            /** Window Pages */
+            window_pages?: number | null;
+            /** Window Pinned Blocks */
+            window_pinned_blocks?: number | null;
+            /** Window Units */
+            window_units?: number | null;
         };
         /** LatencyMetrics */
         LatencyMetrics: {
@@ -4274,7 +4300,7 @@ export interface components {
             /** Variant */
             variant?: string | null;
             /** Family */
-            family?: ("Qwen3.8-27B" | "Qwen3.6-35B-A3B" | "Qwen3.5-122B-A10B" | "Qwen3.8-Flash-Next" | "Flint" | "Inkling-2-Mini") | null;
+            family?: ("Qwen4-35B-A3B" | "Qwen3.8-27B" | "Qwen3.6-35B-A3B" | "Qwen3.5-122B-A10B" | "Qwen3.8-Flash-Next" | "Flint" | "Inkling-2-Mini") | null;
             /**
              * Format
              * @enum {string}
@@ -4410,7 +4436,7 @@ export interface components {
              * Kv Format
              * @enum {string}
              */
-            kv_format?: "int8" | "bf16";
+            kv_format?: "int8" | "bf16" | "nvfp4";
             /**
              * State Format
              * @enum {string}
@@ -4421,8 +4447,24 @@ export interface components {
              * @enum {string}
              */
             cached_states?: "int8" | "exact";
-            /** Activations */
-            activations?: ("auto" | "bf16") | null;
+            /**
+             * Activations
+             * @enum {string}
+             */
+            activations?: "default" | "auto" | "bf16";
+            /**
+             * Weights
+             * @enum {string}
+             */
+            weights?: "original" | "auto";
+            /** Ple File Cache */
+            ple_file_cache?: boolean;
+            /** Strict Thinking */
+            strict_thinking?: boolean;
+            /** Draft Revision */
+            draft_revision?: string | null;
+            /** Loop Adapter */
+            loop_adapter?: string | null;
             /** Chat Template File */
             chat_template_file?: string | null;
             /** Expert Memory */
@@ -5498,6 +5540,8 @@ export interface components {
             state_source?: ("memory" | "disk") | null;
             /** Lost State */
             lost_state?: boolean | null;
+            /** Reuse End */
+            reuse_end?: ("nothing_matched" | "prefix_end" | "kv_without_state" | "disk_read_failed") | null;
             /** Completion Tokens */
             completion_tokens?: number | null;
             /** Ttft Ms */

@@ -2,7 +2,7 @@
 
 These check the assumptions the rest of the suite takes on faith:
 
-  * the engine is 1.7.3 or a later 1.7.x, inside the supported range;
+  * the engine is 1.8.0 or a later 1.8.x, inside the supported range;
   * `install/serve_options.py` still matches the settings' option map, including that no
     option has appeared that we do not map;
   * `helpers/inspect_model.py` really runs under Splash's own bundled Python and
@@ -110,7 +110,7 @@ def test_the_installed_engine_is_in_the_supported_range() -> None:
 
     info = d.discover(env={"PATH": "/usr/bin:/bin"})
     assert info.found and info.source == "brew"
-    assert info.version is not None and info.version.startswith("1.7."), info.version
+    assert info.version is not None and info.version.startswith("1.8."), info.version
     assert info.support == "supported", info.version
     assert info.pkg is not None and info.pkg.resolve() == SPLASH_PKG.resolve()
     assert info.python is not None and info.python.exists()
@@ -349,6 +349,27 @@ def test_inkling_2_mini_is_compatible_from_a_gguf_and_an_mlx_checkpoint(
     assert compatible, [r.get("reason") for r in mlx["results"]]
     assert compatible[0]["family"] == "Inkling-2-Mini" and compatible[0]["format"] == "mlx"
     assert compatible[0]["vision"] is True
+
+
+@needs_engine
+@needs_network
+def test_qwen4_is_compatible_from_a_gguf_and_an_mlx_checkpoint(engine_python: Path) -> None:
+    """Splash 1.7.6's family, with incoai's draft. Unsloth's MTP/ folder holds two
+    whole draft GGUFs (dflash-*.gguf, not named as MTP heads), so the engine lists it
+    as a folder target and its check refuses it; the GUI shows that refusal."""
+    gguf = inspect("unsloth/Qwen4-35B-A3B-GGUF", engine_python, variant="UD-Q4_K_M")
+    mtp = inspect("unsloth/Qwen4-35B-A3B-GGUF", engine_python, variant="MTP")
+    [refused] = mtp["results"]
+    assert refused["compatible"] is False
+    assert "is not one part of the split GGUF in MTP/" in refused["reason"], refused
+    compatible = [r for r in gguf["results"] if r["compatible"]]
+    assert compatible, [r.get("reason") for r in gguf["results"]]
+    assert compatible[0]["family"] == "Qwen4-35B-A3B" and compatible[0]["format"] == "gguf"
+    assert compatible[0]["draft"] == "incoai/Qwen4-35B-A3B-DFlash2"
+    mlx = inspect("mlx-community/Qwen4-35B-A3B-4bit", engine_python)
+    compatible = [r for r in mlx["results"] if r["compatible"]]
+    assert compatible, [r.get("reason") for r in mlx["results"]]
+    assert compatible[0]["family"] == "Qwen4-35B-A3B" and compatible[0]["format"] == "mlx"
 
 
 @needs_engine

@@ -129,7 +129,7 @@ def inspect_timeout(
     for name in files:
         if not name.endswith(".gguf") or name.count("/") > 1 or cat.is_projector(name):
             continue
-        if cat.is_mtp_head(name):
+        if cat.is_companion(name) or name.startswith(cat.SHARED_TABLES):
             continue
         key = name.split("/", 1)[0] + "/" if "/" in name else name
         rows[key] = rows.get(key, 0) + 1

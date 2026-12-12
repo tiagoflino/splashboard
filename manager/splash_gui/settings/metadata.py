@@ -235,6 +235,17 @@ FIELDS: tuple[FieldMeta, ...] = (
         advanced=True,
     ),
     _serve(
+        "serve.draft_revision",
+        "Draft revision",
+        "Pin the speculative draft to a branch, tag or commit, as Revision pins the model. "
+        "Empty = the draft's newest commit when it is first installed.",
+        "models_storage",
+        "text",
+        "--draft-revision",
+        scope="M",
+        advanced=True,
+    ),
+    _serve(
         "serve.served_model_names",
         "Aliases",
         "Extra API model names (aliases).",
@@ -304,12 +315,15 @@ FIELDS: tuple[FieldMeta, ...] = (
     _serve(
         "serve.kv_format",
         "KV format",
-        "INT8, or BF16 (≈2× KV memory; closer to llama.cpp; can be slower at long context).",
+        "INT8, or BF16 (≈2× KV memory; closer to llama.cpp; can be slower at long context). "
+        "4-bit (NVFP4) is for Qwen4-35B-A3B alone, which was trained with it: about 0.58× "
+        "INT8's memory, so about 70% more context in the same memory; set it in that "
+        "model's settings.",
         "memory_context",
         "select",
         "--kv-format",
         scope="GM",
-        choices=("int8", "bf16"),
+        choices=("int8", "bf16", "nvfp4"),
         warnings=("bf16: ≈2× KV memory, can be slower at long context.",),
     ),
     _serve(
@@ -337,15 +351,16 @@ FIELDS: tuple[FieldMeta, ...] = (
     _serve(
         "serve.max_context",
         "Context limit",
-        "Context limit; Auto = the largest that fits, up to the 256K native window. Up to "
-        "1,010,000 (K = 1024, M = a million); past 256K Splash turns on YaRN, which changes "
-        "answers at every length and gives the persistent cache a separate namespace.",
+        "Context limit; Auto = the largest that fits, up to the model's native window "
+        "(256K; 1,048,576 for Qwen4-35B-A3B). Up to 1,048,576 (K = 1024, M = a million); "
+        "past 256K the other families turn on YaRN, which changes answers at every length "
+        "and gives the persistent cache a separate namespace, up to 1,010,000.",
         "memory_context",
         "context",
         "--max-context",
         scope="GM",
         min=4096,
-        max=1010000,
+        max=p.MAX_SERVED_CONTEXT_TOKENS,
         unit="tokens",
         warnings=("Past 256K: YaRN changes answers at every length.",),
     ),
@@ -366,14 +381,42 @@ FIELDS: tuple[FieldMeta, ...] = (
     _serve(
         "serve.ple_memory",
         "PLE table memory",
-        "RAM row cache for a Qwen3.8-Flash-Next GGUF's PLE table, such as 2G; the rest of "
-        "the table (tens of GB) stays on the SSD. Auto streams it only where memory can't "
-        "hold it; off always loads the whole table. Other models ignore it.",
+        "RAM row cache for the PLE table of Qwen3.8-Flash-Next or Qwen4-35B-A3B, such as "
+        "2G; the rest of the table (28.8 GB for Flash-Next's IQ4_NL GGUF, 11.5 GB for "
+        "Qwen4's) stays on the SSD. Auto streams it only where memory can't hold it; off "
+        "always loads the whole table. Other models ignore it.",
         "memory_context",
         "size",
         "--ple-memory",
         scope="GM",
         advanced=True,
+    ),
+    _serve(
+        "serve.ple_file_cache",
+        "PLE file cache",
+        "Read an MLX checkpoint's streamed PLE table scales and biases through the macOS "
+        "file cache while the Mac has room for them (1.28 GB of Qwen4-35B-A3B's), so a row "
+        "the row cache lacks is one SSD read instead of three. The pages sit outside the "
+        "memory ceiling and macOS drops them under memory pressure. A GGUF reads its rows "
+        "uncached either way; models without a PLE table ignore it.",
+        "memory_context",
+        "toggle",
+        "--ple-file-cache",
+        scope="GM",
+        advanced=True,
+    ),
+    _serve(
+        "serve.weights",
+        "Weights",
+        "Original loads every weight as the model's files store it. Auto loads BF16 and F16 "
+        "projections, experts and the output head as Q8_0, about half their memory and of "
+        "the bytes a token reads, as Splash 1.7.3 did. Each choice keeps its own persistent "
+        "cache.",
+        "memory_context",
+        "select",
+        "--weights",
+        scope="GM",
+        choices=p.WEIGHTS,
     ),
     _serve(
         "serve.idle_release",
@@ -414,11 +457,25 @@ FIELDS: tuple[FieldMeta, ...] = (
         advanced=True,
     ),
     _serve(
+        "serve.cache_history_spacing",
+        "Earlier turns",
+        "How far apart the SSD cache keeps points of a conversation's earlier turns once "
+        "they leave memory, from 4K tokens (8K by default). Regenerating or editing an "
+        "earlier turn recomputes from the nearest point, so a smaller spacing recomputes "
+        "less and writes more to the SSD. Needs the SSD cache on.",
+        "cache",
+        "text",
+        "--cache-history-spacing",
+        advanced=True,
+        unit="tokens",
+    ),
+    _serve(
         "serve.sparse_kv_memory",
         "Sparse KV memory",
-        "RAM for the KV blocks a block-sparse model such as Qwen3.8-Flash-Next reads back "
-        "for requests whose KV is on the SSD, such as 1200M. Auto keeps its floor, the "
-        "smallest Splash takes; it needs the SSD cache on.",
+        "RAM for the KV blocks a block-sparse model (Qwen3.8-Flash-Next, Qwen4-35B-A3B) "
+        "reads back for requests whose KV is on the SSD, such as 1200M. Auto grows it into "
+        "the memory the history staging sets aside, from its floor; it needs the SSD cache "
+        "on.",
         "cache",
         "size",
         "--sparse-kv-memory",
@@ -448,17 +505,16 @@ FIELDS: tuple[FieldMeta, ...] = (
     _serve(
         "serve.activations",
         "Activations",
-        "Model default leaves the family's own: BF16 for Inkling-2 and Qwen4-35B-A3B, "
-        "whose prompts gain little from 8-bit, and Auto for the others. Auto rounds "
-        "activations to 8 bits where M5 and later multiply them twice as "
-        "fast—about a quarter less time to a first token on long prompts—and leaves "
-        "the rest BF16. BF16 keeps every activation BF16, for evaluations and parity "
-        "with earlier versions; answers can differ.",
+        "Model default takes each model's own: BF16 for Inkling 2 and Qwen4-35B-A3B, Auto "
+        "for the others. Auto rounds activations to 8 bits where M5 and later multiply "
+        "them twice as fast (about a quarter less time to a first token on long prompts) "
+        "and leaves the rest BF16. BF16 keeps every activation BF16, for evaluations and "
+        "parity; answers can differ.",
         "performance",
         "select",
         "--activations",
         scope="GM",
-        choices=("auto", "bf16"),
+        choices=p.ACTIVATION_SETTINGS,
     ),
     _serve(
         "serve.max_concurrent_requests",
@@ -559,6 +615,17 @@ FIELDS: tuple[FieldMeta, ...] = (
         unit="s",
     ),
     _serve(
+        "serve.shutdown_timeout",
+        "Stop grace",
+        "When the engine stops (a model switch, a restart, quitting), requests already "
+        "running get this long to finish while new ones are refused. Seconds or 10s, at "
+        "most 15; 0 or off ends them at once. 5 by default.",
+        "requests_limits",
+        "text",
+        "--shutdown-timeout",
+        unit="s",
+    ),
+    _serve(
         "serve.queue_size",
         "Queue size",
         "Requests admitted at once (running + waiting); more get 503.",
@@ -595,7 +662,8 @@ FIELDS: tuple[FieldMeta, ...] = (
         "serve.thinking_token_budget",
         "Thinking budget",
         "The most tokens a request thinks for when it doesn't set its own budget; then "
-        "its thinking closes and it answers. Empty = no cap.",
+        "its thinking closes and it answers. Inkling 2 and Flint follow it too from Splash "
+        "1.8.0. Empty = no cap.",
         "reasoning_sampling",
         "number",
         "--thinking-token-budget",
@@ -617,6 +685,31 @@ FIELDS: tuple[FieldMeta, ...] = (
         scope="GM",
         advanced=True,
         env="SPLASH_THINKING_END_TEXT",
+    ),
+    _serve(
+        "serve.strict_thinking",
+        "Finish thinking",
+        "Never end a reply inside its thinking: some reasoning models end a turn before "
+        "they close it, which leaves an answer of reasoning alone. Applies to models whose "
+        "prompt opens the reasoning (the Qwen families). Off by default.",
+        "reasoning_sampling",
+        "toggle",
+        "--strict-thinking",
+        scope="GM",
+        env="SPLASH_STRICT_THINKING",
+    ),
+    _serve(
+        "serve.loop_adapter",
+        "Loop adapter",
+        "Run a looped Qwen4-35B-A3B: an adapter folder (loop_adapter_mlx.json and its "
+        ".safetensors) that runs the model's middle layers two or three times a token, "
+        "local or from the Hub as OWNER/REPO:FOLDER, such as "
+        "sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t2. Empty = none.",
+        "performance",
+        "text",
+        "--loop-adapter",
+        scope="M",
+        advanced=True,
     ),
     # Routing
     FieldMeta(

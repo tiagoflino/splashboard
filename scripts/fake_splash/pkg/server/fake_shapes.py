@@ -36,6 +36,10 @@ class CacheInfo:
     prefix_tokens: int = 0
     state_source: str | None = None
     lost_state: bool = False
+    # 1.8.0: why the request's reuse stopped (backend.REUSE_ENDS) and that end's
+    # tokens.
+    reuse_end: str | None = None
+    reuse_end_tokens: int = 0
 
     def reuse(self) -> dict:
         """server/backend.py CacheInfo.reuse: the usage fields that say what the
@@ -44,6 +48,8 @@ class CacheInfo:
             "prefix_tokens": self.prefix_tokens,
             "state_source": self.state_source,
             "lost_state": self.lost_state,
+            "reuse_end": self.reuse_end,
+            "reuse_end_tokens": self.reuse_end_tokens,
         }
 
 

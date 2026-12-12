@@ -208,7 +208,7 @@ def test_unknown_admin_route_is_json_404(client: TestClient) -> None:
 
 def test_engine_view_when_stopped(client: TestClient) -> None:
     body = client.get("/api/admin/engine").json()
-    assert body["state"] == "stopped" and body["engine"]["version"] == "1.7.3"
+    assert body["state"] == "stopped" and body["engine"]["version"] == "1.8.0"
     assert body["restart"]["auto_restart"] is True
     status = client.get("/api/admin/engine/status")
     assert status.status_code == 503 and status.headers["retry-after"] == "5"
@@ -218,7 +218,7 @@ def test_engine_view_when_stopped(client: TestClient) -> None:
 def test_versions(client: TestClient) -> None:
     body = client.get("/api/admin/versions").json()
     assert body["engine"]["support"] == "supported"
-    assert body["engine"]["supported_range"] == SUPPORTED_RANGE == ">=1.7.3 <1.8.0"
+    assert body["engine"]["supported_range"] == SUPPORTED_RANGE == ">=1.8.0 <1.9.0"
 
 
 def test_system(client: TestClient) -> None:
@@ -300,7 +300,7 @@ def test_settings_listeners(client: TestClient) -> None:
 def test_put_settings_invalid(client: TestClient, paths: Paths) -> None:
     doc = _settings(client)
     doc["global"]["serve"]["persistent_cache"] = True
-    doc["global"]["serve"]["max_context"] = "999K"
+    doc["global"]["serve"]["max_context"] = "1025K"
     response = client.put("/api/admin/settings", json=doc)
     assert response.status_code == 422
     error = response.json()["error"]
@@ -604,7 +604,7 @@ def test_doctor_covers_the_spec_checks(client: TestClient) -> None:
         "integrations",
     }
     by = {c["id"]: c for c in report["checks"]}
-    assert by["engine"]["status"] == "ok" and "1.7.3" in by["engine"]["message"]
+    assert by["engine"]["status"] == "ok" and "1.8.0" in by["engine"]["message"]
     assert by["permissions"]["status"] == "ok"
     assert by["hf_token"]["status"] == "warn", "the suite never sees the developer's token"
     assert by["integrations"]["status"] == "ok"

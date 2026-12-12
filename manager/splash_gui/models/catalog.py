@@ -7,7 +7,7 @@ The memory estimate:
 `target + draft (~0.7 GB; 1.2 GB for Flash-Next, 1.9 GB for Ornith-1.5-122B) +
 vision (~0.9 GB unless language-only or text-only Flint) + KV runway (~0.5 GB) +
 2 GB reserve`. A MoE model too large for
-that can still run with its routed experts (and Flash-Next's PLE table) streamed
+that can still run with its routed experts (and a Qwen4 architecture's PLE table) streamed
 from the SSD (`streamed_need`), which the fit calls "streams". Splash's own
 startup budget check stays the authority.
 The variant pick is the largest variant at or below the Q4_K_M class that fits,
@@ -36,6 +36,8 @@ FAMILY_DRAFT_BYTES: dict[str, int] = {
     "Flint": 805_137_472,
     # incoai/Inkling-2-Mini-DFlash2's model.safetensors, 0.99 GB (Hub, 2026-11-25).
     "Inkling-2-Mini": 990_000_000,
+    # incoai/Qwen4-35B-A3B-DFlash2, 0.79 GB (Splash 1.8.0 release notes).
+    "Qwen4-35B-A3B": 790_000_000,
 }
 # Families whose models have no vision tower: they serve text only, whatever
 # their repository holds (splash/install/families.py `vision`, 1.4.1).
@@ -45,12 +47,23 @@ TEXT_ONLY_FAMILIES = frozenset({"Flint"})
 # (serve_options.py `needs="dense_ffn"`).
 DENSE_FAMILIES = frozenset({"Qwen3.8-27B"})
 
-# The context each family serves at most: the native window, stretched by YaRN to
-# 1,010,000 tokens for the Qwen families. Flint's full layers have no RoPE to
-# stretch, so its window is all it serves (Flint.hpp; ModelDescriptor.mm servedFor).
-# Inkling-2-Mini has no such limit: it serves up to Splash's 1,010,000-token ceiling,
-# below its own 1,048,576 window (Inkling2Loop.hpp `nativeContextTokens`).
-FAMILY_MAX_CONTEXT: dict[str, int] = {"Flint": 262_144}
+# The context each family serves at most (ModelDescriptor.mm servedFor, which refuses
+# more: "F serves at most N tokens of context"): the native 256K window, stretched by
+# YaRN to 1,010,000 tokens for the Qwen3.x families (`yarnContextTokens`). Flint's full
+# layers have no RoPE to stretch, so its window is all it serves (Flint.hpp).
+# Inkling-2-Mini is served up to 1,010,000, below its own 1,048,576 window
+# (Inkling2Loop.hpp `nativeContextTokens`), and Qwen4-35B-A3B serves its whole native
+# window of 1,048,576 without YaRN (Qwen4Exp.hpp kQwen4_35BLayout, Splash 1.7.6).
+YARN_CONTEXT_TOKENS = 1_010_000
+FAMILY_MAX_CONTEXT: dict[str, int] = {
+    "Qwen3.8-27B": YARN_CONTEXT_TOKENS,
+    "Qwen3.6-35B-A3B": YARN_CONTEXT_TOKENS,
+    "Qwen3.5-122B-A10B": YARN_CONTEXT_TOKENS,
+    "Qwen3.8-Flash-Next": YARN_CONTEXT_TOKENS,
+    "Inkling-2-Mini": YARN_CONTEXT_TOKENS,
+    "Flint": 262_144,
+    "Qwen4-35B-A3B": 1_048_576,
+}
 VISION_BYTES = int(0.9 * GIB)
 KV_RUNWAY_BYTES = int(0.5 * GIB)
 RESERVE_BYTES = 2 * GIB
@@ -61,6 +74,34 @@ RESERVE_BYTES = 2 * GIB
 # targets" names nvidia/Qwen3.8-27B-NVFP4). Both NVFP4 rows were checked on the Hub
 # on 2026-10-14.
 SEED: list[tuple[str, str, str, str, str | None]] = [
+    # Qwen4-35B-A3B (Splash 1.7.6): Flash-Next's architecture at Qwen3.6-35B-A3B's sizes,
+    # a native 1,048,576-token window and a PLE table streamed from the SSD. Splash's
+    # own first suggestions from 24 GB up (install/suggested-models.tsv, 1.7.6); its
+    # speeds are the 1.7.6 notes'. ggml-org's GGUFs load too (1.7.6).
+    (
+        "Qwen4-35B-A3B",
+        "unsloth/Qwen4-35B-A3B-GGUF",
+        "gguf",
+        "Newest, with a 1M-token context and vision. Recommended: UD-Q4_K_M (about 37 GB "
+        "with its PLE table, projector and draft); on a 24 GB Mac its experts and PLE "
+        "table stream from the SSD, more slowly; UD-IQ2_M is the fast choice there.",
+        "UD-Q4_K_M up to 246 tok/s decode on a 64 GB M5 Pro; UD-IQ2_M up to 121 tok/s on a "
+        "24 GB M6 (Splash 1.7.6 notes)",
+    ),
+    (
+        "Qwen4-35B-A3B",
+        "mlx-community/Qwen4-35B-A3B-4bit",
+        "mlx",
+        "MLX 4-bit with its vision tower, about 33 GB; a loop adapter can run it looped.",
+        "Up to 174 tok/s decode on a 48 GB M5 Pro (Splash 1.7.6 notes)",
+    ),
+    (
+        "Qwen4-35B-A3B",
+        "ggml-org/Qwen4-35B-A3B-GGUF",
+        "gguf",
+        "ggml-org's Q4_K_M, Q6_K and Q8_0, with vision.",
+        None,
+    ),
     (
         "Qwen3.8-27B",
         "mlx-community/Qwen3.8-27B-4bit",
@@ -74,6 +115,16 @@ SEED: list[tuple[str, str, str, str, str | None]] = [
         "gguf",
         "Recommended: UD-Q4_K_M (≥ 36 GB), UD-IQ3_XXS (24 GB, use --language-only for agents).",
         "UD-Q4_K_M ≈74 tok/s on an M5 Pro; UD-IQ3_XXS ≈43.5 tok/s on a 24 GB M6",
+    ),
+    # Ternary Bonsai 2.5 27B (Splash 1.7.5): served as Bonsai 2 is, with the 27B's
+    # draft and BF16 projector; Splash suggests it for agents from 24 GB.
+    (
+        "Qwen3.8-27B",
+        "prism-ml/Ternary-Bonsai-2.5-27B-GGUF",
+        "gguf",
+        "Ternary Bonsai 2.5: PQ2_0, vision, Hadamard-rotated; tuned for agents, the "
+        "smallest download.",
+        None,
     ),
     (
         "Qwen3.8-27B",
@@ -213,6 +264,9 @@ DRAFT_REPOS: dict[str, str] = {
     "Qwen3.5-122B-A10B": "incoai/Ornith-1.5-122B-DFlash2",
     "Flint": "incoai/Flint-DFlash2",
     "Inkling-2-Mini": "incoai/Inkling-2-Mini-DFlash2",
+    # RadixArk/Qwen4-35B-A3B-Dflash2 until 1.8.0, which a start without the Hub still
+    # takes from the cache (install/families.py `former_drafts`).
+    "Qwen4-35B-A3B": "incoai/Qwen4-35B-A3B-DFlash2",
 }
 # A family without a released draft (Splash's `draft_repo` is None) needs one named
 # in the model's settings; Splash refuses to install it otherwise.
@@ -228,6 +282,7 @@ FAMILY_LABELS: dict[str, str] = {
     "Qwen3.5-122B-A10B": "Ornith-1.5-122B MoE",
     "Flint": "Flint MoE",
     "Inkling-2-Mini": "Inkling-2-Mini MoE",
+    "Qwen4-35B-A3B": "Qwen4-35B-A3B MoE",
 }
 
 _SHARD = re.compile(r"-\d{5}-of-\d{5}$")
@@ -236,6 +291,11 @@ SPLIT_NAME = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$")
 # A multi-token-prediction head published beside the model
 # (`mtp-Qwen3.8-Flash-Next-Q8_0.gguf`), never a model of its own.
 _MTP = re.compile(r"(?:^|[-_.])mtp(?:[-_.]|$)", re.IGNORECASE)
+# The folder of the PLE n-gram table a repository stores once for all of its root
+# split GGUFs, each one's last part (install/upstream.py `SHARED_TABLES`, 1.7.8), and
+# the table types a split GGUF takes where it holds several, in order (`TABLE_TYPES`).
+SHARED_TABLES = "ngram/"
+TABLE_TYPES = ("BF16", "Q8_0")
 _BITS = re.compile(r"(?:I?Q|PQ)(\d)", re.I)
 # MXFP4 and NVFP4 (llama.cpp's MXFP4_MOE, NVFP4) are 4-bit formats.
 _FP4 = re.compile(r"(?:MX|NV)FP4", re.I)
@@ -275,6 +335,56 @@ def is_projector(filename: str) -> bool:
 def is_mtp_head(filename: str) -> bool:
     """A multi-token-prediction head (`mtp-MODEL-Q8_0.gguf`), which no variant is."""
     return bool(_MTP.search(Path(filename).stem))
+
+
+def is_companion(filename: str) -> bool:
+    """A GGUF published beside a model rather than a model: an MTP head or an
+    importance matrix (`imatrix*.gguf`, `*-imatrix.gguf`, `*.imatrix.gguf`), which from
+    Splash 1.7.6 is never a GGUF target (install/upstream.py `companion_named`)."""
+    stem = Path(filename).stem.lower()
+    return (
+        is_mtp_head(filename)
+        or stem.startswith(("mtp-", "imatrix"))
+        or stem.endswith((".imatrix", "-imatrix"))
+    )
+
+
+def shared_tables(files: Iterable[str]) -> list[str]:
+    """The GGUFs of a repository's `ngram/` folder (install/upstream.py `shared_tables`)."""
+    return sorted(
+        n
+        for n in files
+        if n.startswith(SHARED_TABLES)
+        and n.endswith(".gguf")
+        and "/" not in n[len(SHARED_TABLES) :]
+    )
+
+
+def table_type(table: str) -> str:
+    """A shared table's type, its name's last word: Q8_0 of `ngram/X-ngram-Q8_0.gguf`."""
+    return Path(table).stem.rsplit("-", 1)[-1]
+
+
+def shared_table(files: Iterable[str]) -> str | None:
+    """The shared table a root split GGUF lacking its last part takes: the only one,
+    else the only BF16 one, else the only Q8_0 one (install/upstream.py `shared_table`)."""
+    tables = shared_tables(files)
+    if len(tables) == 1:
+        return tables[0]
+    for kind in TABLE_TYPES:
+        typed = [t for t in tables if table_type(t).upper() == kind]
+        if len(typed) == 1:
+            return typed[0]
+    return None
+
+
+def lacks_last_part(names: list[str]) -> bool:
+    """Whether `names` are parts 1 to N - 1 of one split GGUF of N (`lacks_last_part`)."""
+    parts = [SPLIT_NAME.search(n) for n in names]
+    if not parts or not all(parts) or len({m.group(2) for m in parts if m}) != 1:
+        return False
+    count = int(parts[0].group(2)) if parts[0] else 0
+    return sorted(int(m.group(1)) for m in parts if m) == list(range(1, count))
 
 
 def installable_id(repo_id: str, variant: str | None, files: Iterable[str]) -> str:
@@ -335,6 +445,8 @@ def family_guess(repo_id: str) -> str | None:
     name = repo_id.lower()
     if "flash-next" in name:
         return "Qwen3.8-Flash-Next"
+    if "qwen4" in name:
+        return "Qwen4-35B-A3B"
     if "flint" in name:
         return "Flint"
     if "inkling" in name:
@@ -363,6 +475,9 @@ KV_GEOMETRY: dict[str, tuple[int, int, int]] = {
     # Every one of Inkling-2-Mini's 48 applications attends, over 8 KV heads of 128
     # (Inkling2Loop.hpp: `layers` 48, `attentionKvHeads` 8, `attentionHeadDimension` 128).
     "Inkling-2-Mini": (48, 8, 128),
+    # 40 layers, a full-attention one in four, 2 KV heads of 256 (Qwen4Exp.hpp
+    # kQwen4_35BLayout).
+    "Qwen4-35B-A3B": (10, 2, 256),
 }
 # Flint's 35 sliding-window layers: a page every window has passed gives up their K/V
 # (splash/DEVELOPMENT.md "Sliding windows", 1.4.1), so a request keeps them only for
@@ -378,16 +493,23 @@ WINDOWED_KV: dict[str, tuple[int, int]] = {
 # values in bf16 per block of 4 tokens in each attention layer, 64 bytes a token a
 # layer (runtime/ops/PagedKv.hpp `indexBytesPerLayerPage`; Qwen4Exp.hpp
 # `indexerHeadDimension`, `indexerBlockTokens`).
-KV_INDEX_BYTES_PER_LAYER_TOKEN: dict[str, int] = {"Qwen3.8-Flash-Next": 128 * 2 // 4}
+KV_INDEX_BYTES_PER_LAYER_TOKEN: dict[str, int] = {
+    "Qwen3.8-Flash-Next": 128 * 2 // 4,
+    "Qwen4-35B-A3B": 128 * 2 // 4,
+}
 
 
-def kv_bytes(family: str, tokens: int, *, bf16: bool = False) -> int:
+def kv_bytes(family: str, tokens: int, *, bf16: bool = False, nvfp4: bool = False) -> int:
     """The KV cache a context of `tokens` takes (runtime/ops/PagedKv.hpp `bytesPerModelPage`).
     The default INT8 format stores each head's values as one byte each plus one float32
-    scale per token and head, for keys and for values; BF16 stores two bytes each. An
+    scale per token and head, for keys and for values; BF16 stores two bytes each; NVFP4
+    (Qwen4-35B-A3B's, 1.8.0) half a byte each and an FP8 scale per 16 (`kFormatFacts`). An
     indexer's keys come on top, whatever the format."""
     layers, heads, dim = KV_GEOMETRY[family]
-    layer_token = 2 * heads * (dim * 2 if bf16 else dim + 4)
+    if nvfp4:
+        layer_token = 2 * heads * (dim // 2 + dim // 16)
+    else:
+        layer_token = 2 * heads * (dim * 2 if bf16 else dim + 4)
     per_token = layers * layer_token
     per_token += layers * KV_INDEX_BYTES_PER_LAYER_TOKEN.get(family, 0)
     windowed = 0
@@ -416,6 +538,9 @@ STATE_STAGING_BYTES: dict[str, int] = {
     # Its loop's auxiliary state: short convolutions of 4 taps on the keys, values and
     # every mixer's output, 1,916,928 bytes (Inkling2Loop.hpp `stateBytes`).
     "Inkling-2-Mini": 1_916_928,
+    # Qwen3.6-35B-A3B's GDN layers with Flash-Next's PLE and indexer history on top;
+    # an estimate until the engine reports it.
+    "Qwen4-35B-A3B": 68 * 1024**2,
 }
 
 
@@ -464,11 +589,18 @@ STREAMED_EXPERTS: dict[str, tuple[float, int]] = {
     # 128 experts of 3 × 2304 × 1152 in each of 24 weight layers, about 24.5B of its
     # roughly 25B (Inkling2Loop.hpp `experts`, `expertIntermediateSize`, `hiddenSize`).
     "Inkling-2-Mini": (0.96, 24),
+    # Qwen3.6-35B-A3B's experts: 256 of 3 × 2048 × 512 in each of 40 layers
+    # (Qwen4Exp.hpp kQwen4_35BLayout).
+    "Qwen4-35B-A3B": (0.9, 40),
 }
-# Flash-Next's PLE table: 320M rows of 160 values, 28.8 GB in IQ4_NL (DEVELOPMENT.md),
-# the second file of each ISTA-DASLab variant. Without a header to read, a variant's
-# table is taken as that, or 45% of its bytes when it is smaller than 64 GB.
-PLE_BYTES: dict[str, int] = {"Qwen3.8-Flash-Next": 28_800_000_000}
+# The PLE n-gram table: Flash-Next's 320M rows of 160 values, 28.8 GB in IQ4_NL
+# (DEVELOPMENT.md), the second file of each ISTA-DASLab variant; Qwen4-35B-A3B's 160M
+# rows, 11.5 GB in IQ4_NL (Splash 1.7.6 notes). Without a header to read, a variant's
+# table is taken as that, or a share of its bytes when it is smaller.
+PLE_BYTES: dict[str, int] = {
+    "Qwen3.8-Flash-Next": 28_800_000_000,
+    "Qwen4-35B-A3B": 11_500_000_000,
+}
 PLE_SHARE = 0.45
 PLE_CACHE_MAX = 512 * 1024**2
 
@@ -508,22 +640,24 @@ def fit_of(target: int, memory: int, *, vision: bool, family: str | None = None)
 
 
 def variant_name(repo_id: str, filename: str) -> str | None:
-    """`Qwen3.8-27B-UD-Q4_K_M-00001-of-00002.gguf` → `UD-Q4_K_M`; a split GGUF's part
-    in a folder named after its variant (`Q2_0/MODEL-Q2_0-00001-of-00002.gguf`) → the
-    folder, `Q2_0`. None for a projector, a root MTP head or a file deeper down; an MTP
-    head inside a variant's folder counts, as Splash's `split_gguf` counts it."""
+    """`Qwen3.8-27B-UD-Q4_K_M-00001-of-00002.gguf` → `UD-Q4_K_M`; mradermacher's
+    dot-named `Qwen4-35B-A3B.Q4_K_M.gguf` → `Q4_K_M` (Splash 1.7.7's `.VARIANT`); a GGUF
+    in a folder named after its variant (`Q2_0/MODEL-Q2_0-00001-of-00002.gguf`, or one
+    whole file as DevQuasar publishes theirs) → the folder, `Q2_0`. None for a projector,
+    an MTP head or importance matrix (never a target from Splash 1.7.6), the shared
+    n-gram tables' folder or a file deeper down."""
     if filename.count("/") > 1 or not filename.lower().endswith(".gguf"):
         return None
-    if is_projector(filename):
+    if is_projector(filename) or is_companion(filename) or filename.startswith(SHARED_TABLES):
         return None
     if "/" in filename:
         return filename.split("/", 1)[0]
-    if is_mtp_head(filename):
-        return None
     stem = _SHARD.sub("", filename[: -len(".gguf")])
     base = repo_id.split("/", 1)[1]
     base = re.sub(r"-gguf$", "", base, flags=re.I)
     if stem.lower().startswith(base.lower() + "-"):
+        return stem[len(base) + 1 :]
+    if stem.lower().startswith(base.lower() + ".") and "-" not in stem[len(base) + 1 :]:
         return stem[len(base) + 1 :]
     return stem.rsplit("-", 1)[-1] if "-" in stem else stem
 
@@ -622,6 +756,11 @@ def gguf_variants(repo_id: str, files: dict[str, int | None]) -> list[Variant]:
         variant.size += size or 0
         variant.files.append(filename)
     roots = {v.name.lower() for v in found.values() if all("/" not in f for f in v.files)}
+    # A root split GGUF that lacks only its last part takes the repository's shared
+    # n-gram table as that part (Splash 1.7.8, `root_targets`); `:VARIANT-ngram-TYPE`
+    # takes another of its tables (`table_choice`).
+    table = shared_table(files)
+    others = [t for t in shared_tables(files) if t != table]
     variants = []
     for variant in found.values():
         variant.files.sort()
@@ -633,6 +772,16 @@ def gguf_variants(repo_id: str, files: dict[str, int | None]) -> list[Variant]:
                 # the one Splash takes.
                 variant.files = [f for f in variant.files if f not in parts]
                 variant.size = sum(files.get(f) or 0 for f in variant.files)
+            elif table and lacks_last_part(parts):
+                for other in others:
+                    alternative = Variant(
+                        f"{variant.name}-ngram-{table_type(other)}",
+                        variant.size + (files.get(other) or 0),
+                        [*variant.files, other],
+                    )
+                    variants.append(alternative)
+                variant.files = [*variant.files, table]
+                variant.size += files.get(table) or 0
             elif not split_complete(parts):
                 variant.layout = f"the split GGUF {SPLIT_NAME.sub('', parts[0])} is incomplete"
         elif len(folder) < len(variant.files) or variant.name.lower() in roots:
@@ -641,13 +790,9 @@ def gguf_variants(repo_id: str, files: dict[str, int | None]) -> list[Variant]:
             variant.size = sum(files.get(f) or 0 for f in variant.files)
             if not variant.files:
                 continue
-        elif all(is_mtp_head(f) for f in folder):
-            # A folder of MTP heads only (`MTP/`) is no variant.
-            continue
-        elif heads := [f for f in folder if is_mtp_head(f)]:
-            variant.layout = (
-                f"Splash counts {heads[0]} as a part of the split GGUF in {variant.name}/"
-            )
+        elif len(folder) == 1 and not SPLIT_NAME.search(folder[0]):
+            # One whole file in a folder of its own (Splash 1.7.7, DevQuasar's layout).
+            pass
         elif not split_complete(folder):
             variant.layout = f"the split GGUF in {variant.name}/ is incomplete"
         elif (taken := root_choice(files, variant.name)) is not None:

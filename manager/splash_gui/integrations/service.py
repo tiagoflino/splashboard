@@ -363,6 +363,8 @@ class IntegrationsService:
                     "CLAUDE_CODE_USE_BEDROCK": "0",
                     "CLAUDE_CODE_USE_VERTEX": "0",
                     "CLAUDE_CODE_USE_FOUNDRY": "0",
+                    # Splash 1.7.4: auto mode's tool review stays with the client.
+                    "CLAUDE_CODE_AUTO_MODE_SERVER": "0",
                 },
                 args=[
                     "--disallowedTools",
@@ -865,7 +867,8 @@ class IntegrationsService:
             slots = self.state.settings.current.global_.integrations.claude_desktop.slots
             active = self.state.active_model()
             # The engine's context for each name it serves (/v1/models context_length),
-            # which past 256K turns on YaRN, up to 1,010,000 tokens.
+            # which past 256K turns on YaRN, up to 1,010,000 tokens (Qwen4-35B-A3B's
+            # 1,048,576 natively).
             contexts = {
                 str(m.get("id")): m["context_length"]
                 for m in self.state.proxy.models_list()["data"]

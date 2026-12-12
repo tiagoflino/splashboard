@@ -44,6 +44,13 @@ KNOWN_FLAGS = frozenset(
         "--chat-template-file",
         "--max-concurrent-requests",
         "--reasoning-effort",
+        "--weights",
+        "--ple-file-cache",
+        "--cache-history-spacing",
+        "--strict-thinking",
+        "--shutdown-timeout",
+        "--draft-revision",
+        "--loop-adapter",
         # No setting: the GUI's per-model sampling defaults and profiles are the same
         # request-level values (the proxy applies them), so the flag stays available in
         # engine.extra_flags without a form of its own.

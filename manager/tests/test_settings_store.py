@@ -218,22 +218,6 @@ def test_migrate_from_unversioned() -> None:
     assert "offline" not in data["global"]["serve"]
 
 
-def test_v4_activations_become_the_family_default() -> None:
-    """A stored "auto" always passed no flag; Splash 1.7.6 defaults it per family,
-    so it becomes unset. An explicit choice stays."""
-    data, _ = migrate(
-        {
-            "version": 4,
-            "global": {"serve": {"activations": "auto"}},
-            "models": {"a/b": {"serve": {"activations": "auto"}}},
-        }
-    )
-    assert "activations" not in data["global"]["serve"]
-    assert "activations" not in data["models"]["a/b"]["serve"]
-    kept, _ = migrate({"version": 4, "global": {"serve": {"activations": "bf16"}}})
-    assert kept["global"]["serve"]["activations"] == "bf16"
-
-
 def test_unversioned_file_is_rewritten(paths: Paths) -> None:
     paths.settings_file.write_text(json.dumps({"global": {"ui": {"theme": "dark"}}}))
     doc_ = SettingsStore(paths).load()
@@ -290,7 +274,7 @@ def test_repair_drops_only_bad_values(paths: Paths) -> None:
         json.dumps(
             {
                 "version": 1,
-                "global": {"serve": {"max_context": "999K", "queue_size": 8}, "bogus": {"x": 1}},
+                "global": {"serve": {"max_context": "1025K", "queue_size": 8}, "bogus": {"x": 1}},
             }
         )
     )

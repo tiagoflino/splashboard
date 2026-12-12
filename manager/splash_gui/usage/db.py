@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS requests (
     model TEXT, profile TEXT, endpoint TEXT NOT NULL, client TEXT,
     stream INTEGER NOT NULL DEFAULT 0, status INTEGER NOT NULL, error_code TEXT,
     prompt_tokens INTEGER, cached_tokens INTEGER, completion_tokens INTEGER,
-    prefix_tokens INTEGER, state_source TEXT, lost_state INTEGER,
+    prefix_tokens INTEGER, state_source TEXT, lost_state INTEGER, reuse_end TEXT,
     ttft_ms REAL, prompt_ms REAL, predicted_ms REAL, duration_ms REAL,
     priority TEXT, injected_json TEXT,
     request_id TEXT, session_id INTEGER
@@ -79,6 +79,8 @@ REQUEST_COLUMNS = (
     "prefix_tokens",
     "state_source",
     "lost_state",
+    # Splash 1.8.0: why the request's reuse stopped.
+    "reuse_end",
     "completion_tokens",
     "ttft_ms",
     "prompt_ms",
@@ -203,13 +205,15 @@ class UsageDB:
 
     def _add_late_columns(self) -> None:
         """Add the columns a database from an earlier Splash made lacks: a request's
-        cached state (prefix_tokens, state_source, lost_state). Rows before it keep
-        them null, which every reader takes as unknown."""
+        cached state (prefix_tokens, state_source, lost_state; Splash 1.7.3) and why
+        its reuse stopped (reuse_end; 1.8.0). Rows before them keep them null, which
+        every reader takes as unknown."""
         have = {row["name"] for row in self._conn.execute("PRAGMA table_info(requests)")}
         for name, kind in (
             ("prefix_tokens", "INTEGER"),
             ("state_source", "TEXT"),
             ("lost_state", "INTEGER"),
+            ("reuse_end", "TEXT"),
         ):
             if name not in have:
                 self._conn.execute(f"ALTER TABLE requests ADD COLUMN {name} {kind}")

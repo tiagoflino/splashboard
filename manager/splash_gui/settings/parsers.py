@@ -2,8 +2,7 @@
 
 Each function reproduces the logic and error message of its counterpart in
 splash/server/serve_options.py, server/origins.py, server/frontend.py and
-install/models.py at tag 1.4.1 (unchanged since 1.4.0), so the GUI refuses exactly
-what Splash refuses.
+install/models.py at tag 1.8.0, so the GUI refuses exactly what Splash refuses.
 The parity test runs both under Splash's bundled Python when it is installed.
 Functions raise `ValueError` where Splash raises `argparse.ArgumentTypeError`.
 """
@@ -20,9 +19,19 @@ from urllib.parse import urlsplit
 # serve_options.py
 REASONING_EFFORTS: tuple[str, ...] = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 # The models' native window, the most context without --max-context, and the
-# most --max-context takes, which YaRN stretches that window to.
+# most --max-context takes (serve_options.py MAX_CONTEXT_TOKENS, 1.7.6): Qwen4-35B-A3B's
+# own window, and past the others' native window what YaRN stretches it to
+# (1,010,000 of them at most, which the engine checks).
 MAX_CONTEXT_TOKENS = 262144
-MAX_YARN_CONTEXT_TOKENS = 1010000
+MAX_SERVED_CONTEXT_TOKENS = 1048576
+# --cache-history-spacing (1.7.5): the SSD cache's sparse history's spacing, 8K by
+# default and 4K at least (serve_options.py DEFAULT/MIN_CACHE_HISTORY_SPACING).
+DEFAULT_CACHE_HISTORY_SPACING = 8192
+MIN_CACHE_HISTORY_SPACING = 4096
+# --shutdown-timeout (1.7.4): what a stop gives running requests to finish, 5 s by
+# default and 15 at most; 0 or off ends them at once.
+DEFAULT_SHUTDOWN_TIMEOUT_S = 5.0
+MAX_SHUTDOWN_TIMEOUT_S = 15.0
 # The suffixes of a --max-context: K, 1024 tokens, and M, a million.
 _CONTEXT_UNITS = {"K": 1024, "M": 1000000}
 VERIFY_ROWS: tuple[str, ...] = ("auto", "all")
@@ -32,11 +41,21 @@ DEFAULT_DECODE_SHARE = 0.5  # the engine's default when --decode-share is absent
 # --idle-release's default, "10m" (serve_options.py help; 1.2.1 release notes).
 DEFAULT_IDLE_RELEASE = "10m"
 DEFAULT_IDLE_RELEASE_S = 600.0
-KV_FORMATS: tuple[str, ...] = ("int8", "bf16")
+# nvfp4 (1.8.0) is Qwen4-35B-A3B's alone: the engine refuses it for another family.
+KV_FORMATS: tuple[str, ...] = ("int8", "bf16", "nvfp4")
+NVFP4_KV_FAMILIES = frozenset({"Qwen4-35B-A3B"})
 STATE_FORMATS: tuple[str, ...] = ("fp32", "bf16")
-# --cached-states and --activations (serve_options.py, 1.7.0 and 1.7.1).
+# --cached-states and --activations (serve_options.py, 1.7.0 and 1.7.1). From 1.7.4
+# --activations has no default of its own: a start without it takes the model's
+# (bf16 for Inkling 2 and, from 1.7.6, Qwen4-35B-A3B; auto for the others), which the
+# settings call "default" and never pass.
 CACHED_STATES: tuple[str, ...] = ("int8", "exact")
 ACTIVATIONS: tuple[str, ...] = ("auto", "bf16")
+ACTIVATION_SETTINGS: tuple[str, ...] = ("default", *ACTIVATIONS)
+BF16_ACTIVATION_FAMILIES = frozenset({"Inkling-2-Mini", "Qwen4-35B-A3B"})
+# --weights (1.7.4): original loads every weight as its files store it; auto loads
+# BF16 and F16 projections, experts and the output head as Q8_0.
+WEIGHTS: tuple[str, ...] = ("original", "auto")
 # The requests the engine decodes at once: four unless --max-concurrent-requests
 # says otherwise, eight at most (serve_options.py DEFAULT/MAX_CONCURRENT_REQUESTS).
 DEFAULT_CONCURRENT_REQUESTS = 4
@@ -72,24 +91,41 @@ _SIZE_UNITS = {
 _SIZE_NUMBER = re.compile(r"\d+(\.\d+)?")
 
 
+def _token_count(text: str) -> int:
+    """An uppercase token count with an optional K or M suffix; 0 for text that is none."""
+    number, multiplier = text, 1
+    if text[-1:] in _CONTEXT_UNITS:
+        number, multiplier = text[:-1], _CONTEXT_UNITS[text[-1]]
+    try:
+        return int(number) * multiplier
+    except ValueError:
+        return 0
+
+
 def parse_max_context(value: str) -> int | None:
     """'auto' (None), or a token count with an optional K (1024 tokens) or M
-    (a million) suffix, up to MAX_YARN_CONTEXT_TOKENS: past the native window
-    the engine turns on YaRN."""
+    (a million) suffix, up to MAX_SERVED_CONTEXT_TOKENS: the most any family serves,
+    its native window or, past it, what YaRN stretches it to."""
     normalized = value.strip().upper()
     if normalized == "AUTO":
         return None
-    number, multiplier = normalized, 1
-    if normalized[-1:] in _CONTEXT_UNITS:
-        number, multiplier = normalized[:-1], _CONTEXT_UNITS[normalized[-1]]
-    try:
-        tokens = int(number) * multiplier
-    except ValueError:
-        tokens = 0
-    if not 1 <= tokens <= MAX_YARN_CONTEXT_TOKENS:
+    tokens = _token_count(normalized)
+    if not 1 <= tokens <= MAX_SERVED_CONTEXT_TOKENS:
         raise ValueError(
-            "must be 'auto' or a token count up to 1010000, such as 100K or 1M "
-            "(K = 1024 tokens, M = 1000000 tokens)"
+            f"must be 'auto' or a token count up to {MAX_SERVED_CONTEXT_TOKENS}, "
+            "such as 100K or 1M (K = 1024 tokens, M = 1000000 tokens)"
+        )
+    return tokens
+
+
+def parse_cache_history_spacing(value: str) -> int:
+    """A token count with an optional K or M suffix, from MIN_CACHE_HISTORY_SPACING up
+    to MAX_SERVED_CONTEXT_TOKENS."""
+    tokens = _token_count(value.strip().upper())
+    if not MIN_CACHE_HISTORY_SPACING <= tokens <= MAX_SERVED_CONTEXT_TOKENS:
+        raise ValueError(
+            f"must be a token count from 4K up to {MAX_SERVED_CONTEXT_TOKENS}, "
+            "such as 8K or 16K (K = 1024 tokens)"
         )
     return tokens
 
@@ -226,6 +262,19 @@ def parse_idle_release(value: str) -> float:
     return seconds
 
 
+def parse_shutdown_timeout(value: str) -> float:
+    """--shutdown-timeout in seconds: 0 (or off) ends running requests at once."""
+    if value.strip().lower() in ("0", "off"):
+        return 0.0
+    seconds = _duration_seconds(value)
+    if seconds is None or seconds > MAX_SHUTDOWN_TIMEOUT_S:
+        raise ValueError(
+            f"must be off, 0 or a duration of at most {MAX_SHUTDOWN_TIMEOUT_S:g} "
+            "seconds such as 5 or 10s"
+        )
+    return seconds
+
+
 def parse_queue_size(value: str) -> int:
     try:
         size = int(value)
@@ -269,10 +318,19 @@ def parse_served_model_name(value: object) -> str:
     return value
 
 
+def named_effort(name: str) -> str | None:
+    """The effort `name` names (server/chat_format.py `named_effort`, 1.7.6): "off" is
+    "none", as Qwen4's template names it; None for a name that is no effort."""
+    if name == "off":
+        return "none"
+    return name if name in REASONING_EFFORTS else None
+
+
 def parse_reasoning_effort(value: str) -> str:
-    if value not in REASONING_EFFORTS:
+    effort = named_effort(value)
+    if effort is None:
         raise ValueError(f"must be one of {', '.join(REASONING_EFFORTS)}")
-    return value
+    return effort
 
 
 def parse_thinking_token_budget(value: str) -> int:
@@ -301,9 +359,9 @@ def check_thinking_end_text(value: str) -> str:
 
 
 def parse_kv_format(value: str) -> str:
-    # argparse choices=("int8", "bf16")
+    # argparse choices=("int8", "bf16", "nvfp4")
     if value not in KV_FORMATS:
-        raise ValueError(f"invalid choice: {value!r} (choose from 'int8', 'bf16')")
+        raise ValueError(f"invalid choice: {value!r} (choose from 'int8', 'bf16', 'nvfp4')")
     return value
 
 
@@ -326,6 +384,35 @@ def parse_activations(value: str) -> str:
     if value not in ACTIVATIONS:
         raise ValueError(f"invalid choice: {value!r} (choose from 'auto', 'bf16')")
     return value
+
+
+def parse_weights(value: str) -> str:
+    # argparse choices=("original", "auto")
+    if value not in WEIGHTS:
+        raise ValueError(f"invalid choice: {value!r} (choose from 'original', 'auto')")
+    return value
+
+
+# serve_options.py LOOP_ADAPTER_FILES: a loop adapter's folder holds both.
+LOOP_ADAPTER_FILES = ("loop_adapter_mlx.json", "loop_adapter_mlx.safetensors")
+_HUB_REPO = re.compile(r"[A-Za-z0-9][\w.-]*/[\w.-]+")
+
+
+def parse_loop_adapter(value: str) -> str:
+    """--loop-adapter (1.7.7, a Hub folder from 1.7.8): a local folder holding
+    loop_adapter_mlx.json, or a Hub repository's folder as OWNER/REPO:FOLDER
+    (serve_options.py parse_loop_adapter). A local folder comes back absolute."""
+    path = Path(value).expanduser().absolute()
+    if value.strip() and (path / LOOP_ADAPTER_FILES[0]).is_file():
+        return str(path)
+    repo, colon, folder = value.partition(":")
+    folder = folder.strip("/")
+    if colon and _HUB_REPO.fullmatch(repo) and folder and ".." not in folder.split("/"):
+        return f"{repo}:{folder}"
+    raise ValueError(
+        "must name a folder holding loop_adapter_mlx.json, or one of a Hub "
+        "repository as OWNER/REPO:FOLDER"
+    )
 
 
 def parse_concurrent_requests(value: str) -> int:

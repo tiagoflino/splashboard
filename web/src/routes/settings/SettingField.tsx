@@ -75,10 +75,7 @@ const STORE_OFF_TEXT: Readonly<Record<string, Parameters<typeof t>[0]>> = {
 };
 
 /** Selects whose `null` value means "not set" (shown as the first option). */
-const NULLABLE_SELECT: ReadonlySet<string> = new Set([
-  'serve.default_reasoning_effort',
-  'serve.activations',
-]);
+const NULLABLE_SELECT: ReadonlySet<string> = new Set(['serve.default_reasoning_effort']);
 
 const CONTEXT_TICKS = [4096, 16384, 65536, 262144, 524288, 1000000];
 /** The slider's ends, as log2 of tokens: 4K, and the top step, which writes 1M. */
@@ -159,7 +156,7 @@ export function contextToSlider(tokens: number): number {
 }
 
 /** The --max-context a slider position writes: whole K below the top, and 1M (a million tokens,
- * Splash's M) at the top step, which no whole K reaches within Splash's 1,010,000. */
+ * Splash's M) at the top step, which every family serves (Qwen4-35B-A3B up to 1024K, typed). */
 export function contextFromSlider(log: number): string {
   if (log >= CONTEXT_LOG_MAX) return '1M';
   return `${Math.round(2 ** log / 1024)}K`;
