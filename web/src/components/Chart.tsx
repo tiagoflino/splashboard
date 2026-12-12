@@ -50,6 +50,33 @@ let bars: uPlot.Series.PathBuilder | null = null;
 let UPlotRef: typeof uPlot | null = null;
 let measure: CanvasRenderingContext2D | null | undefined;
 
+/**
+ * The y axis' tick labels in the chart's own format. A nearly flat series (a steady decode
+ * speed) gets ticks closer together than that format shows, so two ticks would read the same
+ * ("125, 125, 124"); then the ticks keep their decimals instead.
+ */
+export function yLabels(splits: (number | null)[], format: (v: number) => string): string[] {
+  const labels = splits.map((v) => (v === null ? '' : format(v)));
+  const shown = labels.filter((l) => l !== '');
+  if (new Set(shown).size === shown.length) return labels;
+  return splits.map((v) => (v === null ? '' : v.toLocaleString('en-US', { maximumFractionDigits: 2 })));
+}
+
+/**
+ * The span a y axis needs: a series that barely moves (a steady decode speed, 124.0 to 124.3
+ * tok/s) gets at least 10% of its level, so noise isn't drawn as a full-height swing. The
+ * widened span then goes through uPlot's own default padding.
+ */
+export function ySpan(min: number, max: number): [number, number] {
+  const level = Math.max(Math.abs(min), Math.abs(max));
+  const need = level * 0.1;
+  if (max - min >= need || level === 0) return [min, max];
+  const mid = (min + max) / 2;
+  const lo = mid - need / 2;
+  // Never push a non-negative series below zero.
+  return min >= 0 && lo < 0 ? [0, need] : [lo, mid + need / 2];
+}
+
 function barsPath(): uPlot.Series.PathBuilder | undefined {
   if (!UPlotRef) return undefined;
   bars ??= UPlotRef.paths.bars?.({ size: [0.7, 64] }) ?? null;
@@ -64,6 +91,13 @@ export function loadUPlot(): Promise<typeof uPlot> {
 function cssVar(el: Element, name: string): string {
   return getComputedStyle(el).getPropertyValue(name).trim();
 }
+
+/** uPlot's default y range (`rangeNum` with 10% padding), on a span widened by `ySpan`. */
+const autoY: uPlot.Range.Function = (_u, min, max) => {
+  if (min == null || max == null || !UPlotRef) return [min, max];
+  const [lo, hi] = ySpan(min, max);
+  return UPlotRef.rangeNum(lo, hi, 0.1, true);
+};
 
 export function buildOptions(el: HTMLElement, props: ChartProps, width: number): uPlot.Options {
   const ink = cssVar(el, '--ink');
@@ -96,8 +130,8 @@ export function buildOptions(el: HTMLElement, props: ChartProps, width: number):
     legend: { show: false },
     cursor: { y: false, points: { show: false } },
     // uPlot widens a one-sample time axis by 86400/ms seconds (about 1,000 days); show a day either side.
-    scales: { x: { time: props.time !== false, range: (u, a, b) => (u.data[0].length == 1 ? [a - 86400, a + 86400] : [a, b]) },...(props.yRange ? { y: { range: props.yRange } } : {}) },
-    axes: [axis(), axis(yFormat ? (_u, splits) => splits.map((v) => (v === null ? '' : yFormat(v))) : undefined, true)],
+    scales: { x: { time: props.time !== false, range: (u, a, b) => (u.data[0].length == 1 ? [a - 86400, a + 86400] : [a, b]) },y: { range: props.yRange ?? autoY } },
+    axes: [axis(), axis(yFormat ? (_u, splits) => yLabels(splits, yFormat) : undefined, true)],
     series: [
       {},
       ...props.series.map((s) => {

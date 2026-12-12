@@ -33,11 +33,11 @@ export const modelsStrings = {
   "models.cancel.title": "Keep downloaded files for later?",
   "models.catalog.family.dense": "Qwen3.8-27B · Dense",
   "models.catalog.family.moe": "Qwen3.6-35B-A3B · Mixture of experts",
-  "models.catalog.family.qwen4": "Qwen4-35B-A3B · Mixture of experts",
   "models.catalog.family.flash_next": "Qwen3.8-Flash-Next · Mixture of experts",
   "models.catalog.family.flint": "Flint · Mixture of experts",
   "models.catalog.family.ornith": "Ornith-1.5-122B · Mixture of experts",
   "models.catalog.family.inkling": "Inkling-2-Mini · Mixture of experts",
+  "models.catalog.family.qwen4": "Qwen4-35B-A3B · Mixture of experts",
   "models.changed": "Changed",
   "models.clef.body":
     "Splash does not use Clef’s joint schema head. Scores will differ from Cloudflare’s Clef.",
@@ -244,10 +244,10 @@ export const modelsStrings = {
   "models.seed.moe_mlx": "MLX 4-bit · about 24 GB including draft and vision.",
   "models.seed.moe_mlx_nvfp4": "MLX nvfp4 · about 20 GB of weights.",
   "models.seed.pq2": "Prism PQ2_0 · compact dense model with vision.",
-  "models.seed.qwen4_gguf":
-    "Newest, 1.0M-token context · UD-Q4_K_M is about 37 GB with its PLE table, vision projector and draft; on a 24 GB Mac its experts and PLE table stream from the SSD.",
-  "models.seed.qwen4_mlx":
-    "Newest, 1.0M-token context · MLX 4-bit, about 32 GB of weights, with its vision tower; it fits a 48 GB Mac.",
+  "models.seed.pq2_25": "Ternary Bonsai 2.5 · PQ2_0 with vision, tuned for agents; the smallest download.",
+  "models.seed.qwen4_gguf": "Newest · 1M-token context and vision. UD-Q4_K_M is about 37 GB with its PLE table; smaller Macs stream it from the SSD.",
+  "models.seed.qwen4_ggml": "ggml-org's Q4_K_M, Q6_K and Q8_0, with vision.",
+  "models.seed.qwen4_mlx": "MLX 4-bit · about 33 GB with its vision tower.",
   "models.select.delete": "Delete {n} · {size}",
   "models.select.delete_none": "Select models to delete",
   "models.select.row": "Select {id}",

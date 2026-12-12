@@ -576,15 +576,12 @@ class KvMetrics(ApiModel):
     pages_cache: int | None = None
     pages_free: int | None = None
     pages_allocated: int | None = None
-    # A sliding-window target's pages (`kv.window`, Flint, Splash 1.4.1): those a
-    # window or a cached state's tail keeps Full, those that gave up their windowed
-    # layers' K/V (Slim) and their bytes, and the pages trimmed since the engine
-    # started; null for every other target. `window_trim` is false with trimming off.
-    window_trim: bool | None = None
-    window_full_pages: int | None = None
-    window_slim_pages: int | None = None
-    window_slim_bytes: int | None = None
-    window_trimmed_pages: int | None = None
+    # A sliding-window target's windows (`kv.window`, Flint and Inkling 2; Splash
+    # 1.8.0's shape): the pages a row's window reads, the blocks cached states' tails
+    # hold, and the blocks that hold their window unit; null for every other target.
+    window_pages: int | None = None
+    window_pinned_blocks: int | None = None
+    window_units: int | None = None
 
 
 class DiskMetrics(ApiModel):
@@ -908,12 +905,12 @@ class ProfilesUpdate(ApiModel):
 # Models -------------------------------------------------------------------------
 
 ModelFormat = Literal["mlx", "gguf", "legacy"]
-# The families Splash serves (splash/install/families.py `FAMILIES`, 1.7.6): Ornith-1.5-122B
-# is the Qwen3.5-122B-A10B family, a fine-tune of it.
+# The families Splash serves (splash/install/families.py `FAMILIES`, 1.8.0): Ornith-1.5-122B
+# is the Qwen3.5-122B-A10B family, a fine-tune of it. Qwen4-35B-A3B came in 1.7.6.
 Family = Literal[
+    "Qwen4-35B-A3B",
     "Qwen3.8-27B",
     "Qwen3.6-35B-A3B",
-    "Qwen4-35B-A3B",
     "Qwen3.5-122B-A10B",
     "Qwen3.8-Flash-Next",
     "Flint",
@@ -1409,6 +1406,10 @@ class UsageRow(ApiModel):
     prefix_tokens: int | None = None
     state_source: Literal["memory", "disk"] | None = None
     lost_state: bool | None = None
+    # Splash 1.8.0: why its reuse stopped. Null before it.
+    reuse_end: (
+        Literal["nothing_matched", "prefix_end", "kv_without_state", "disk_read_failed"] | None
+    ) = None
     completion_tokens: int | None = None
     ttft_ms: float | None = None
     prompt_ms: float | None = None

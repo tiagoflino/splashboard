@@ -45,6 +45,8 @@ CASES: dict[str, tuple[str, list[str]]] = {
             "1010001",
             "1048576",
             "1048577",
+            "1024K",
+            "1025K",
             "2M",
             "1.5M",
             "+1M",
@@ -197,6 +199,8 @@ CASES: dict[str, tuple[str, list[str]]] = {
             "minimal",
             "max",
             "xhigh",
+            "off",
+            "Off",
             "huge",
             "",
             "High",
@@ -216,6 +220,14 @@ CASES: dict[str, tuple[str, list[str]]] = {
             "http://[::1]:8080",
             "",
         ],
+    ),
+    "parse_cache_history_spacing": (
+        "serve_options.parse_cache_history_spacing",
+        ["8K", "4K", "4095", "4096", "16k", "1M", "1048576", "1048577", "0", "", "x", "2K"],
+    ),
+    "parse_shutdown_timeout": (
+        "serve_options.parse_shutdown_timeout",
+        ["5", "0", "off", "OFF", "15", "15s", "15.5", "16", "1m", "-1", "", "x", "0.5"],
     ),
     "parse_api_key": ("serve_options.parse_api_key", ["abc", "a b", "", "é", "sk-1"]),
     "parse_port": ("launcher._parse_port", ["8000", "0", "1", "65535", "65536", "x"]),
@@ -253,6 +265,8 @@ def _ours(name: str, value: str) -> list[Any]:
         ("parse_max_context", "auto", ["ok", None]),
         ("parse_max_context", "257K", ["ok", 263168]),
         ("parse_max_context", "1M", ["ok", 1000000]),
+        ("parse_max_context", "1010001", ["ok", 1010001]),
+        ("parse_max_context", "1024K", ["ok", 1048576]),
         (
             "parse_max_context",
             "1048577",
@@ -260,6 +274,44 @@ def _ours(name: str, value: str) -> list[Any]:
                 "err",
                 "must be 'auto' or a token count up to 1048576, such as 100K or 1M "
                 "(K = 1024 tokens, M = 1000000 tokens)",
+            ],
+        ),
+        ("parse_reasoning_effort", "off", ["ok", "none"]),
+        ("parse_cache_history_spacing", "16K", ["ok", 16384]),
+        (
+            "parse_cache_history_spacing",
+            "2K",
+            [
+                "err",
+                "must be a token count from 4K up to 1048576, such as 8K or 16K (K = 1024 tokens)",
+            ],
+        ),
+        ("parse_shutdown_timeout", "off", ["ok", 0.0]),
+        ("parse_shutdown_timeout", "10s", ["ok", 10.0]),
+        (
+            "parse_shutdown_timeout",
+            "16",
+            ["err", "must be off, 0 or a duration of at most 15 seconds such as 5 or 10s"],
+        ),
+        ("parse_kv_format", "nvfp4", ["ok", "nvfp4"]),
+        ("parse_weights", "auto", ["ok", "auto"]),
+        (
+            "parse_weights",
+            "q8",
+            ["err", "invalid choice: 'q8' (choose from 'original', 'auto')"],
+        ),
+        (
+            "parse_loop_adapter",
+            "sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t2",
+            ["ok", "sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t2"],
+        ),
+        (
+            "parse_loop_adapter",
+            "a/b:../x",
+            [
+                "err",
+                "must name a folder holding loop_adapter_mlx.json, or one of a Hub "
+                "repository as OWNER/REPO:FOLDER",
             ],
         ),
         ("parse_max_memory", "32GiB", ["ok", 32 * 1024**3]),

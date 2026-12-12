@@ -28,7 +28,6 @@ KNOWN_FLAGS = frozenset(
         "--mmproj",
         "--revision",
         "--draft-model",
-        "--draft-revision",
         "--language-only",
         "--offline",
         "--host",
@@ -41,11 +40,17 @@ KNOWN_FLAGS = frozenset(
         "--kv-format",
         "--state-format",
         "--cached-states",
-        "--cache-history-spacing",
         "--activations",
         "--chat-template-file",
         "--max-concurrent-requests",
         "--reasoning-effort",
+        "--weights",
+        "--ple-file-cache",
+        "--cache-history-spacing",
+        "--strict-thinking",
+        "--shutdown-timeout",
+        "--draft-revision",
+        "--loop-adapter",
         # No setting: the GUI's per-model sampling defaults and profiles are the same
         # request-level values (the proxy applies them), so the flag stays available in
         # engine.extra_flags without a form of its own.
@@ -58,10 +63,6 @@ KNOWN_FLAGS = frozenset(
         "--max-memory",
         "--max-cache-disk",
         "--max-cache-disk-writes",
-        "--shutdown-timeout",
-        # 1.7.4/1.7.5's weight loading mode; no setting of its own yet, so it stays
-        # available in engine.extra_flags (as these others do).
-        "--weights",
         "--persistent-cache",
         "--cache-dir",
         "--max-context",

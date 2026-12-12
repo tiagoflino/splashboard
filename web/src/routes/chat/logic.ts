@@ -595,6 +595,10 @@ export type ErrorKind =
   // the engine restarts; PDFs render in a sandbox that could not start.
   | 'quarantined'
   | 'document_unavailable'
+  // Splash 1.8.0: a prompt over the context limit, and a request that came in while the server
+  // was stopping.
+  | 'context_full'
+  | 'shutdown'
   | 'generic';
 
 export interface ChatError {
@@ -611,6 +615,11 @@ const LATER_SYSTEM = /does not accept system messages after the first/i;
 // capacity_exhausted and resource_timeout whose cause is the SSD cache, not memory.
 const SSD_CLOSED = /which takes no writes/i;
 const SSD_WAIT = /SSD cache's room for active KV/i;
+// Splash 1.8.0 answers a request that does not fit even alone as a prompt over the context
+// (context_length_exceeded), naming what it did not fit in (server/errors.py CapacityError).
+const FIT_CLOSED_SSD = /reopens the SSD cache that stopped taking writes/i;
+const FIT_SSD = /fit in the SSD cache|the SSD cache holds for it now/i;
+const FIT_MEMORY = /fit in this server's memory|this server's memory holds for it now/i;
 
 /** When a retry may succeed, as a clock time: "14:05". */
 export function retryClock(seconds: number, now: number = Date.now()): string {
@@ -633,6 +642,13 @@ export function classifyError(err: unknown, ctx: { model?: string | null; active
   if (code === 'engine_failed') return { ...common, kind: 'failed', title: t('chat.error.failed'), body: null };
   if (code === 'request_quarantined') return { ...common, kind: 'quarantined', title: t('chat.error.quarantined'), body: t('chat.error.quarantined_body') };
   if (code === 'document_unavailable') return { ...common, kind: 'document_unavailable', title: t('chat.error.document_unavailable'), body: t('chat.error.document_unavailable_body') };
+  if (code === 'server_shutdown') return { ...common, kind: 'shutdown', title: t('chat.error.shutdown'), body: t('chat.error.shutdown_body') };
+  if (code === 'context_length_exceeded') {
+    if (FIT_CLOSED_SSD.test(err.message)) return { ...common, kind: 'ssd_closed', title: t('chat.error.ssd_closed'), body: t('chat.error.ssd_closed_body') };
+    if (FIT_SSD.test(err.message)) return { ...common, kind: 'kv_disk_quota', title: t('chat.error.kv_disk_quota'), body: t('chat.error.kv_disk_quota_body') };
+    if (FIT_MEMORY.test(err.message)) return { ...common, kind: 'capacity', title: t('chat.error.capacity'), body: t('chat.error.capacity_body') };
+    return { ...common, kind: 'context_full', title: t('chat.error.context_full'), body: t('chat.error.context_full_body') };
+  }
   if (code === 'kv_write_budget')
     return {
       ...common,

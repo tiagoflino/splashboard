@@ -609,10 +609,13 @@ function RequestLog({
       align: "right",
       render: (r) => {
         const cached = typeof r.cached_tokens === "number";
-        const title =
+        const reuse =
           cached && r.prefix_tokens != null
             ? t("usage.history.l.reuse_title", { prefix: num(r.prefix_tokens), cached: num(r.cached_tokens) })
-            : undefined;
+            : null;
+        // Splash 1.8.0 says why the request's reuse stopped.
+        const ended = r.reuse_end ? t(`usage.history.l.reuse_end.${r.reuse_end}`) : null;
+        const title = [reuse, ended].filter(Boolean).join(" · ") || undefined;
         return (
           <span class="tnum" title={title}>
             {num(r.cached_tokens)}

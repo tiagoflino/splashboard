@@ -1,6 +1,7 @@
 # Derived from Splash (github.com/incoai/splash, Apache-2.0), modified by the Splashboard authors.
 # See LICENSE.splash and NOTICE in scripts/fake_splash.
-"""Small compatibility stand-in for splash/install/upstream.py (1.6.0).
+"""Small compatibility stand-in for splash/install/upstream.py (1.6.0, with 1.7.6's
+companion files).
 
 Mirrors its `Target`, `check_model` and the screening order of
 `inspect_target(repo, variant, language_only, scratch)`; the GGUF target selection
@@ -98,6 +99,15 @@ def projector_named(name):
     return "mmproj" in Path(name).stem.lower()
 
 
+def companion_named(name):
+    """Whether a GGUF is named as a file published beside a model rather
+    than a model: an MTP head (mtp-*.gguf, as ggml-org publishes one for each
+    quant) or an importance matrix (imatrix*.gguf, *-imatrix.gguf, or
+    *.imatrix.gguf as mradermacher names theirs). Neither is a target (1.7.6)."""
+    stem = Path(name).stem.lower()
+    return stem.startswith(("mtp-", "imatrix")) or stem.endswith((".imatrix", "-imatrix"))
+
+
 SPLIT_NAME = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$")
 
 
@@ -143,11 +153,11 @@ class GgufTarget:
 
 def root_targets(files):
     """The GGUF targets at a repository's root (target_of), in name order, a
-    whole file before the split GGUF of its name. Vision projectors are never
-    targets."""
+    whole file before the split GGUF of its name. Vision projectors, MTP heads
+    and importance matrices are never targets (companion_named)."""
     targets: dict[tuple[str, bool], list[str]] = {}
     for name in root_ggufs(files):
-        if not projector_named(name):
+        if not projector_named(name) and not companion_named(name):
             targets.setdefault(target_of(name), []).append(name)
     return [GgufTarget(model, split, tuple(names)) for (model, split), names in sorted(targets.items())]
 
@@ -156,13 +166,19 @@ def folder_targets(files):
     """The split GGUFs a repository keeps in folders named after their
     variants, as repositories publish the files too large for one
     (VARIANT/MODEL-VARIANT-00001-of-0000N.gguf ...): each folder's GGUF files
-    but vision projectors, in name order. :VARIANT names a folder whatever
+    but vision projectors, MTP heads and importance matrices, in name order. :VARIANT names a folder whatever
     its case, so folders whose names differ in case alone are one target,
     named as the first is."""
     targets: dict[str, tuple[str, list[str]]] = {}
     for name in sorted(files):
         folder, _, file = name.partition("/")
-        if file and "/" not in file and file.endswith(".gguf") and not projector_named(file):
+        if (
+            file
+            and "/" not in file
+            and file.endswith(".gguf")
+            and not projector_named(file)
+            and not companion_named(file)
+        ):
             targets.setdefault(folder.lower(), (folder, []))[1].append(name)
     return [GgufTarget(folder, True, tuple(names)) for folder, names in sorted(targets.values())]
 

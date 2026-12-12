@@ -77,11 +77,12 @@ _GGUF_35B_Q4 = "unsloth/Qwen3.6-35B-A3B-GGUF:UD-Q4_K_M"
 _GGUF_35B_Q2 = "unsloth/Qwen3.6-35B-A3B-GGUF:UD-Q2_K_XL"
 _GGUF_27B_IQ3 = "unsloth/Qwen3.8-27B-GGUF:UD-IQ3_XXS"
 # Qwen4-35B-A3B (Splash 1.7.6), the model Splash's own app recommends from 24 GB Macs
-# up; UD-Q4_K_M is a 37 GB download with its PLE table, vision projector and draft, and
-# on 24 GB its experts and PLE table stream from the SSD.
+# up (install/suggested-models.tsv, whose note this borrows); UD-Q4_K_M is a 37 GB
+# download with its PLE table, vision projector and draft, and on 24 GB its experts
+# and PLE table stream from the SSD.
 _MLX_QWEN4 = "mlx-community/Qwen4-35B-A3B-4bit"
 _GGUF_QWEN4_Q4 = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M"
-_QWEN4_NOTE = "Newest, 1.0M-token context"
+_QWEN4_NOTE = "Newest, 1M-token context"
 _BONSAI = "prism-ml/Ternary-Bonsai-2-27B-gguf:PQ2_0"
 # Flint (Splash 1.4.1), offered beside the recommendations rather than in their place:
 # faster than the 35B-A3B, between it and the 27B in intelligence, and more dependent

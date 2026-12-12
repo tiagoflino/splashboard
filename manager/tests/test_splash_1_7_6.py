@@ -1,4 +1,4 @@
-"""Splash 1.7.6 in the manager: the Qwen4-35B-A3B family, its RadixArk draft, its KV
+"""Splash 1.7.6 in the manager: the Qwen4-35B-A3B family, its draft (incoai's from 1.8.0), its KV
 and streaming geometry, the catalog rows, and the family list the engine mirrors.
 """
 
@@ -27,8 +27,8 @@ def test_the_family_is_known_and_guessed_before_the_35b() -> None:
 
 
 def test_its_draft_and_kv_are_the_engines() -> None:
-    assert cat.DRAFT_REPOS["Qwen4-35B-A3B"] == "RadixArk/Qwen4-35B-A3B-Dflash2"
-    assert cat.FAMILY_DRAFT_BYTES["Qwen4-35B-A3B"] == 790_326_352
+    assert cat.DRAFT_REPOS["Qwen4-35B-A3B"] == "incoai/Qwen4-35B-A3B-DFlash2"
+    assert cat.FAMILY_DRAFT_BYTES["Qwen4-35B-A3B"] == 790_326_328
     assert cat.KV_GEOMETRY["Qwen4-35B-A3B"] == (10, 2, 256)
     assert cat.KV_INDEX_BYTES_PER_LAYER_TOKEN["Qwen4-35B-A3B"] == 64
     # 1M tokens: 10 full-attention layers of 2 KV heads of 256 (INT8 plus a scale a

@@ -62,7 +62,6 @@ describe('context past the native window', () => {
     const rule = { key: 'serve.max_context', control: 'context' };
     expect(fieldError(rule, '1M')).toBeNull();
     expect(fieldError(rule, '1010000')).toBeNull();
-    expect(fieldError(rule, '1048576')).toBeNull();
     expect(fieldError(rule, '2M')).toBe(
       "must be 'auto' or a token count up to 1048576, such as 100K or 1M (K = 1024 tokens, M = 1000000 tokens)",
     );

@@ -51,8 +51,8 @@ def test_a_full_run_is_saved_with_metrics(h: EngineHarness) -> None:
     assert started.status_code == 202, started.text
     run = wait_run(h, started.json()["run_id"])
     assert run["state"] == "done", run
-    assert run["model"] == MODEL and run["engine_version"] == "1.7.3"
-    assert run["hardware"] and "power" in run and run["settings"]["version"] == 4
+    assert run["model"] == MODEL and run["engine_version"] == "1.8.0"
+    assert run["hardware"] and "power" in run and run["settings"]["version"] == 5
     scenarios = [(r["scenario"], r["params"]["value"]) for r in run["results"]]
     assert scenarios == [
         ("decode_short", 128),

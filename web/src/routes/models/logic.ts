@@ -382,14 +382,20 @@ export function catalogSeed(memoryBytes = 0): Catalog {
     memory_bytes: memoryBytes,
     offline: true,
     families: [
-      // Qwen4-35B-A3B (Splash 1.7.6), the model the engine's app recommends from
-      // 24 GB Macs up, with its 1,048,576-token native window.
+      // Qwen4-35B-A3B (Splash 1.7.6): a 1,048,576-token window, vision and a PLE table.
       {
         family: 'Qwen4-35B-A3B',
         label: t('models.catalog.family.qwen4'),
         groups: [
           { format: 'mlx', label: t('models.format.mlx'), entries: [entry('mlx-community/Qwen4-35B-A3B-4bit', 'Qwen4-35B-A3B', 'mlx', t('models.seed.qwen4_mlx'))] },
-          { format: 'gguf', label: t('models.format.gguf'), entries: [entry('unsloth/Qwen4-35B-A3B-GGUF', 'Qwen4-35B-A3B', 'gguf', t('models.seed.qwen4_gguf'))] },
+          {
+            format: 'gguf',
+            label: t('models.format.gguf'),
+            entries: [
+              entry('unsloth/Qwen4-35B-A3B-GGUF', 'Qwen4-35B-A3B', 'gguf', t('models.seed.qwen4_gguf')),
+              entry('ggml-org/Qwen4-35B-A3B-GGUF', 'Qwen4-35B-A3B', 'gguf', t('models.seed.qwen4_ggml')),
+            ],
+          },
         ],
       },
       {
@@ -398,7 +404,14 @@ export function catalogSeed(memoryBytes = 0): Catalog {
         groups: [
           { format: 'mlx', label: t('models.format.mlx'), entries: [entry('mlx-community/Qwen3.8-27B-4bit', 'Qwen3.8-27B', 'mlx', t('models.seed.dense_mlx'))] },
           { format: 'gguf', label: t('models.format.gguf'), entries: [entry('unsloth/Qwen3.8-27B-GGUF', 'Qwen3.8-27B', 'gguf', t('models.seed.dense_gguf'))] },
-          { format: 'pq2', label: t('models.format.pq2'), entries: [entry('prism-ml/Ternary-Bonsai-2-27B-gguf:PQ2_0', 'Qwen3.8-27B', 'gguf', t('models.seed.pq2'))] },
+          {
+            format: 'pq2',
+            label: t('models.format.pq2'),
+            entries: [
+              entry('prism-ml/Ternary-Bonsai-2.5-27B-GGUF:PQ2_0', 'Qwen3.8-27B', 'gguf', t('models.seed.pq2_25')),
+              entry('prism-ml/Ternary-Bonsai-2-27B-gguf:PQ2_0', 'Qwen3.8-27B', 'gguf', t('models.seed.pq2')),
+            ],
+          },
           // A safetensors target, as MLX's is, carrying the label the manager would give it.
           {
             format: 'nvfp4',

@@ -66,11 +66,13 @@ def test_select_gguf_answers_with_a_list_and_falls_back_to_a_variant_folder():
     ):
         upstream.select_gguf(files, None)
     # 1.6.0: the folder named VARIANT comes before a root file whose name only ends
-    # in -VARIANT, an MTP head too; without :VARIANT the root's only name is taken.
+    # in -VARIANT. From 1.7.6 an MTP head is never a target, so without :VARIANT
+    # nothing at the root is taken and the folder must be named, as 1.8.0 answers.
     head = "mtp-Qwen3.8-Flash-Next-Q8_0.gguf"
     q8 = [f"Q8_0/Qwen3.8-Flash-Next-Q8_0-0000{k}-of-00002.gguf" for k in (1, 2)]
     assert upstream.select_gguf([head, *q8], "Q8_0") == (q8, False)
-    assert upstream.select_gguf([head, *q8], None) == ([head], False)
+    with pytest.raises(models.ModelError, match=r"GGUF targets: Q8_0 \(split, 2 parts\)"):
+        upstream.select_gguf([head, *q8], None)
     # 1.6.0: a split GGUF's parts at a repository's root are one target, and a whole
     # file of the same name comes first.
     root = [f"M-Q4_K_M-0000{k}-of-00002.gguf" for k in (1, 2)]

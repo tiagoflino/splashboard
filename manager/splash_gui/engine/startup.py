@@ -247,6 +247,20 @@ def classify_error(text: str) -> EngineError | None:
     message = re.sub(r"^(error:\s*|error · )", "", text, flags=re.IGNORECASE).strip()
     if setting := _store_setting_error(text):
         return setting
+    if "--kv-format nvfp4 is the kv format" in lowered:
+        # RuntimeResources.mm kvFormatRefusal (1.8.0): NVFP4 KV is Qwen4-35B-A3B's alone.
+        return EngineError(
+            kind="other",
+            code="invalid_setting",
+            message=f"Settings · KV precision (serve.kv_format): {message}",
+            raw=[text],
+            suggestions=[
+                EngineSuggestion(
+                    action="reset_setting", label="Use INT8 KV", patch={"serve.kv_format": "int8"}
+                ),
+                EngineSuggestion(action="open_logs", label="Open logs"),
+            ],
+        )
     if served := _SERVES_AT_MOST.search(text):
         family, cap = served.group(1), int(served.group(2))
         return EngineError(

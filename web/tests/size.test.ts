@@ -97,12 +97,13 @@ describe('parseMaxContext (serve_options.parse_max_context)', () => {
     ['1m', 1000000],
     ['986K', 1009664],
     ['1010000', 1010000],
-    ['987K', 1010688],
+    // Qwen4-35B-A3B's native window (Splash 1.7.6): 1,048,576 tokens.
     ['1048576', 1048576],
+    ['1024K', 1048576],
   ])('accepts %s', (input, tokens) => {
     expect(parseMaxContext(input)).toEqual({ ok: true, tokens });
   });
-  it.each(['0', '1048577', '2M', '1.5M', '1.5K', 'K', 'M', '', '-1'])('rejects %s', (input) => {
+  it.each(['0', '1025K', '1048577', '2M', '1.5M', '1.5K', 'K', 'M', '', '-1'])('rejects %s', (input) => {
     expect(parseMaxContext(input)).toEqual({
       ok: false,
       error: "must be 'auto' or a token count up to 1048576, such as 100K or 1M (K = 1024 tokens, M = 1000000 tokens)",

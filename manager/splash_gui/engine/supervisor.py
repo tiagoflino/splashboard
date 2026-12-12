@@ -126,6 +126,17 @@ class _Run:
     def base_url(self) -> str:
         return f"http://127.0.0.1:{self.port}"
 
+    @property
+    def shutdown_grace_s(self) -> float:
+        """The --shutdown-timeout this engine was started with (Splash 1.8.0): how long
+        its first stop signal lets running requests finish. 5 s by default."""
+        argv = list(self.spec.argv)
+        if "--shutdown-timeout" in argv:
+            index = argv.index("--shutdown-timeout")
+            with contextlib.suppress(IndexError, ValueError):
+                return p.parse_shutdown_timeout(argv[index + 1])
+        return p.DEFAULT_SHUTDOWN_TIMEOUT_S
+
 
 def free_port(preferred: range = INTERNAL_PORT_RANGE) -> int:
     """A free loopback port in 18000–18999, else any free port."""
@@ -148,6 +159,8 @@ def free_port(preferred: range = INTERNAL_PORT_RANGE) -> int:
 class Supervisor:
     # Timings; tests shrink them.
     stop_timeout_s = 15.0
+    # The most of the engine's own stop grace (--shutdown-timeout) waited for on top.
+    max_drain_s = p.MAX_SHUTDOWN_TIMEOUT_S
     second_sigint_s = 5.0
     backoff_s: tuple[float, ...] = (1.0, 5.0, 30.0)
     crash_window_s = 300.0
@@ -640,9 +653,12 @@ class Supervisor:
         if proc.returncode is not None:
             return
         self._signal(proc, signal.SIGINT)
-        if await self._wait_exit(proc, self.stop_timeout_s):
+        # From Splash 1.8.0 the first SIGINT lets running requests finish within
+        # --shutdown-timeout before the engine stops; that grace comes on top.
+        timeout = self.stop_timeout_s + min(run.shutdown_grace_s, self.max_drain_s)
+        if await self._wait_exit(proc, timeout):
             return
-        log.info("engine did not stop within %.0f s; sending a second SIGINT", self.stop_timeout_s)
+        log.info("engine did not stop within %.0f s; sending a second SIGINT", timeout)
         self._signal(proc, signal.SIGINT)
         if await self._wait_exit(proc, self.second_sigint_s):
             return

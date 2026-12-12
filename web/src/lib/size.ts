@@ -112,8 +112,9 @@ export function parseSparseKvMemory(value: string): SizeResult {
 
 /** splash/server/serve_options.py MAX_CONTEXT_TOKENS: the native window (256K). */
 export const MAX_CONTEXT_TOKENS = 262144;
-/** MAX_YARN_CONTEXT_TOKENS: the most --max-context takes (Splash 1.7.6); past the native window it turns on YaRN. */
-export const MAX_YARN_CONTEXT_TOKENS = 1048576;
+/** MAX_CONTEXT_TOKENS of serve_options.py (Splash 1.7.6): the most --max-context takes, Qwen4-35B-A3B's
+ * native window; past 256K the other families turn on YaRN, up to 1,010,000. */
+export const MAX_SERVED_CONTEXT_TOKENS = 1048576;
 const CONTEXT_UNITS: Record<string, number> = { K: 1024, M: 1000000 };
 
 export type TokensResult = { ok: true; tokens: number | null } | { ok: false; error: string };
@@ -125,7 +126,7 @@ export function parseMaxContext(value: string): TokensResult {
   const unit = CONTEXT_UNITS[normalized.slice(-1)];
   const digits = unit ? normalized.slice(0, -1) : normalized;
   const tokens = PY_INT.test(digits) ? Number(digits.trim().replace(/_/g, '')) * (unit ?? 1) : 0;
-  return tokens >= 1 && tokens <= MAX_YARN_CONTEXT_TOKENS
+  return tokens >= 1 && tokens <= MAX_SERVED_CONTEXT_TOKENS
     ? { ok: true, tokens }
     : { ok: false, error: "must be 'auto' or a token count up to 1048576, such as 100K or 1M (K = 1024 tokens, M = 1000000 tokens)" };
 }

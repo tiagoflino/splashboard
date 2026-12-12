@@ -177,8 +177,8 @@ def repository(repo_id: str, revision: str | None = None) -> tuple[models.Remote
 
 # The real unsloth/Qwen3.8-27B-GGUF lists 25 root GGUFs (2026-10-07). Its fixture
 # lists some of them, sized in proportion to UD-Q4_K_M (the installer's own file),
-# so the recommended pick, the refusals (the whole-BF16 model and the imatrix file;
-# UD-Q8_K_XL loads since Splash 1.3.2) and the order the compatibility check reports
+# so the recommended pick, the refusal of the whole-BF16 model (UD-Q8_K_XL loads
+# since Splash 1.3.2; the imatrix file is no variant from 1.7.6) and the order the compatibility check reports
 # them in can be tested. Only UD-Q4_K_M downloads.
 MORE_VARIANTS = {
     "UD-IQ2_XXS": 7_266_070_528,

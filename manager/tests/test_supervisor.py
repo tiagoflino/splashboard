@@ -294,6 +294,7 @@ def test_stop_sequence_escalates_to_sigkill(
     )
     h.state.forget_engine()
     h.sup.stop_timeout_s = 0.3
+    h.sup.max_drain_s = 0.0
     h.sup.second_sigint_s = 0.3
     response = h.client.post("/api/admin/engine/load", json={"model": MODEL})
     assert response.status_code == 202

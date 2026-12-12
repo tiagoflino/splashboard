@@ -32,17 +32,15 @@ describe('offline catalog', () => {
 });
 
 describe('Cache band', () => {
-  const window = { window_pages: 16, trim: true, full_pages: 20, slim_pages: 10, slim_bytes: 4_730_880, pinned_blocks: 16, trimmed_pages: 12, upgrades: 0, refused_states: 0 };
+  // Splash 1.8.0's kv.window: --kv-window-trim and its Full/Slim pages are gone.
+  const window = { window_pages: 16, pinned_blocks: 4, window_units: 6, upgrades: 0, refused_states: 0 };
 
-  it('shows a sliding-window target’s full and slim pages', () => {
+  it('shows a sliding-window target’s window', () => {
     const { container } = render(<CacheBand raw={{ kv: { pages_active: 30, window } }} stopped={false} />);
-    expect(container.textContent).toContain('Sliding window · 20 full pages, 10 slim pages in 4.5 MB · 12 trimmed');
+    expect(container.textContent).toContain('Sliding window · 16 pages a window · 6 blocks hold theirs · 4 pinned by cached states');
   });
 
-  it('says when trimming is off and shows nothing for other targets', () => {
-    const off = render(<CacheBand raw={{ kv: { window: { ...window, trim: false } } }} stopped={false} />);
-    expect(off.container.textContent).toContain('Sliding window · 20 full pages · trimming off');
-    off.unmount();
+  it('shows nothing for other targets', () => {
     const plain = render(<CacheBand raw={{ kv: { pages_active: 3 } }} stopped={false} />);
     expect(plain.container.textContent).not.toContain('Sliding window');
   });
