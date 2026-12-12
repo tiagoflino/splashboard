@@ -14,7 +14,7 @@ vi.mock('uplot', () => ({
   },
 }));
 
-import { Chart, xLabel } from '../src/components/Chart';
+import { Chart, xLabel, yLabels, ySpan } from '../src/components/Chart';
 
 describe('Chart', () => {
   it('draws data that arrived while uPlot was still loading', async () => {
@@ -59,5 +59,31 @@ describe('Chart', () => {
     expect(xLabel(t, {})).toBe('14:05:09');
     expect(xLabel(t, { days: true })).toBe('7 Oct 2026');
     expect(xLabel(3, { time: false })).toBe('3');
+  });
+});
+
+describe('y axis labels', () => {
+  const whole = (v: number) => String(Math.round(v));
+  it('keeps the chart’s format while the ticks read apart', () => {
+    expect(yLabels([0, 50, 100, null], whole)).toEqual(['0', '50', '100', '']);
+  });
+
+  it('shows decimals where the format would make two ticks read the same', () => {
+    expect(yLabels([124, 124.5, 125], whole)).toEqual(['124', '124.5', '125']);
+  });
+});
+
+describe('y span', () => {
+  it('keeps a series that moves', () => {
+    expect(ySpan(0, 60)).toEqual([0, 60]);
+    expect(ySpan(20, 30)).toEqual([20, 30]);
+  });
+
+  it('gives a nearly flat series a tenth of its level, never below zero', () => {
+    const [lo, hi] = ySpan(124, 124.3);
+    expect(hi - lo).toBeCloseTo(12.43);
+    expect((lo + hi) / 2).toBeCloseTo(124.15);
+    expect(ySpan(0, 0)).toEqual([0, 0]);
+    expect(ySpan(0.01, 0.01)).toEqual([0.0095, 0.0105]);
   });
 });

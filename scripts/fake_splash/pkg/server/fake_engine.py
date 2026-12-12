@@ -34,7 +34,8 @@ from .errors import APIError
 from .fake_shapes import CacheInfo, FakeJob, NativeResult
 from .latency import LatencyMetrics
 from .protocol import MAX_THINKING_END_TOKENS
-from .serve_options import MAX_YARN_CONTEXT_TOKENS
+from .serve_options import DEFAULT_CACHE_HISTORY_SPACING
+from .serve_options import MAX_CONTEXT_TOKENS as MAX_SERVED_CONTEXT_TOKENS
 
 KIB, MIB, GIB = 1 << 10, 1 << 20, 1 << 30
 STATUS_SCHEMA_VERSION = 8  # runtime/engine/Protocol.hpp kStatusSchemaVersion (1.6.0)
@@ -46,6 +47,11 @@ PIPELINE_RESERVE = 256 * MIB  # runtime/model/Model.hpp kPipelineReserveBytes
 RUNTIME_RESERVE = 512 * MIB  # kRuntimeOverheadReserveBytes
 SPECULATIVE_SCRATCH_TOKENS = 64
 MAX_CONTEXT_TOKENS = 262144
+# What YaRN stretches a Qwen3.x family to at most (ModelDescriptor.mm
+# yarnContextTokens), below serve_options.MAX_CONTEXT_TOKENS, the 1,048,576 that
+# Qwen4-35B-A3B serves natively (1.7.6).
+YARN_CONTEXT_TOKENS = 1_010_000
+QWEN4_CONTEXT_TOKENS = MAX_SERVED_CONTEXT_TOKENS
 # runtime/engine/DiskSpace.hpp kAutomaticCacheDiskBytes and DiskSpace.cpp kFloorBytes (1.3.2).
 AUTOMATIC_CACHE_DISK = 32 * (1 << 30)
 DISK_FLOOR = 10 * (1 << 30)
@@ -70,8 +76,15 @@ ROUTED_EXPERT_BYTES = {
     "Qwen3.8-Flash-Next": 30_000 * MIB,
     "Qwen3.5-122B-A10B": 62_000 * MIB,
     "Flint": 21_000 * MIB,
+    "Qwen4-35B-A3B": 17_920 * MIB,
 }
-EXPERT_LAYERS = {"Qwen3.6-35B-A3B": 40, "Qwen3.8-Flash-Next": 48, "Qwen3.5-122B-A10B": 48, "Flint": 47}
+EXPERT_LAYERS = {
+    "Qwen3.6-35B-A3B": 40,
+    "Qwen3.8-Flash-Next": 48,
+    "Qwen3.5-122B-A10B": 48,
+    "Flint": 47,
+    "Qwen4-35B-A3B": 40,
+}
 # Splash 1.4.1's families (runtime/model/Qwen3_6Moe.hpp kQwen3_5_122BLayout,
 # Flint.hpp): full-attention layers, KV heads, head dimension, and the target's
 # and draft's weights (invented but consistent, the 4-bit GGUFs' sizes). Flint
@@ -83,6 +96,9 @@ FAMILY_GEOMETRY = {
     # Twenty-four weight layers, twelve of them (6 to 17) applied three times: 48
     # applications, each attending over 8 KV heads of 128 (Inkling2Loop.hpp).
     "Inkling-2-Mini": (48, 8, 128, 25_000 * MIB, 950 * MIB),
+    # 1.7.6: Flash-Next's architecture at the 35B-A3B's sizes, a full-attention
+    # layer in four of 40 over 2 KV heads of 256 (Qwen4Exp.hpp kQwen4_35BLayout).
+    "Qwen4-35B-A3B": (10, 2, 256, 21_000 * MIB, 760 * MIB),
 }
 # Inkling-2-Mini slides over 1023 tokens in 40 of its 48 applications
 # (Inkling2Loop.hpp `slidingWindow` 1024, `slidingWeightLayers`).
@@ -90,13 +106,19 @@ INKLING_WINDOWED_LAYERS = 40
 INKLING_WINDOW_PAGES = 32  # 1023 tokens, a page of 32
 # Its window is 1,048,576 tokens and it has no RoPE to stretch; what it serves is
 # the ceiling every family stays within (Inkling2Loop.hpp `nativeContextTokens`).
-INKLING_CONTEXT_TOKENS = MAX_YARN_CONTEXT_TOKENS
+INKLING_CONTEXT_TOKENS = YARN_CONTEXT_TOKENS
 FLINT_WINDOWED_LAYERS = 35
 FLINT_WINDOW_PAGES = 16  # kv::Layout::windowPages for a 512-token window
 # Flint's context is its native window: its full layers have no RoPE for YaRN
 # to stretch (Flint.hpp; ModelDescriptor.mm servedFor).
 FLINT_CONTEXT_TOKENS = 262144
+# The PLE tables: Flash-Next's 28.8 GB and Qwen4-35B-A3B's 11.5 GB in IQ4_NL
+# (Splash 1.7.6 notes).
 PLE_TABLE_BYTES = 28_800_000_000
+PLE_TABLE_BYTES_BY_FAMILY = {"Qwen3.8-Flash-Next": PLE_TABLE_BYTES, "Qwen4-35B-A3B": 11_500_000_000}
+# The families that default to BF16 activations (1.8.0: ModelDescriptor.mm
+# defaultActivations): Inkling 2 and Qwen4-35B-A3B; auto for the others.
+BF16_ACTIVATION_FAMILIES = frozenset({"Inkling-2-Mini", "Qwen4-35B-A3B"})
 PLE_STORE_FLOOR = 64 * MIB
 SSD_READERS = 32
 # The Neural Engine FFN split (1.3.0) as the real engine set it up for the 27B on
@@ -347,13 +369,25 @@ class ServeSettings:
     # --max-concurrent-requests and --chat-template-file.
     reasoning_effort: str | None = None
     cached_states: str = "int8"
-    activations: str = "auto"
+    # 1.8.0: --activations has no default, the model's own (None).
+    activations: str | None = None
     max_concurrent_requests: int = 4
     chat_template_file: str | None = None
-    # 1.7.4 to 1.7.6: --weights, --cache-history-spacing and --shutdown-timeout.
+    # 1.7.4-1.8.0: --weights, --ple-file-cache, --cache-history-spacing,
+    # --strict-thinking, --shutdown-timeout and --loop-adapter.
     weights: str = "original"
-    cache_history_spacing: int = 8192
+    ple_file_cache: bool = False
+    cache_history_spacing: int = DEFAULT_CACHE_HISTORY_SPACING
+    strict_thinking: bool = False
     shutdown_timeout: float = 5.0
+    loop_adapter: str | None = None
+
+    @property
+    def served_activations(self) -> str:
+        """The activations the engine runs: --activations, else the model's own."""
+        if self.activations:
+            return self.activations
+        return "bf16" if _family(self.model) in BF16_ACTIVATION_FAMILIES else "auto"
 
     @property
     def cache_disk_quota(self) -> int:
@@ -388,6 +422,8 @@ def _family(model: str) -> str:
         return "Flint"
     if "inkling" in name:
         return "Inkling-2-Mini"
+    if "qwen4" in name:
+        return "Qwen4-35B-A3B"
     # Ornith-1.5-122B is a fine-tune of Qwen3.5-122B-A10B, and that family (1.4.1).
     if "122b" in name:
         return "Qwen3.5-122B-A10B"
@@ -411,9 +447,15 @@ def _inkling(model: str) -> bool:
 
 
 def _flash_next(model: str) -> bool:
-    """Qwen3.8-Flash-Next (1.4.0): MoE, block-sparse attention whose KV can
-    spill to the SSD cache, and a PLE table that can stream from the SSD."""
-    return "flash-next" in model.lower()
+    """Qwen3.8-Flash-Next (1.4.0) and, from 1.7.6, Qwen4-35B-A3B, of one
+    architecture: MoE, block-sparse attention whose KV can spill to the SSD
+    cache, and a PLE table that can stream from the SSD."""
+    return "flash-next" in model.lower() or _family(model) == "Qwen4-35B-A3B"
+
+
+def _qwen4(model: str) -> bool:
+    """Qwen4-35B-A3B (1.7.6): its native window is 1,048,576 tokens, without YaRN."""
+    return _family(model) == "Qwen4-35B-A3B"
 
 
 def _streamed_bytes(value: object, default: int) -> int:
@@ -617,6 +659,10 @@ class MemoryPlan:
             window = FLINT_CONTEXT_TOKENS
         elif self.inkling:
             window = INKLING_CONTEXT_TOKENS
+        elif family == "Qwen4-35B-A3B":
+            window = QWEN4_CONTEXT_TOKENS
+        else:
+            window = min(window, YARN_CONTEXT_TOKENS)
         resident = min(window, max(0, self.breakdown.kv_capacity_tokens - SPECULATIVE_SCRATCH_TOKENS))
         spilled = window if self.spills else 0
         disk = spill_room(settings, config) // SPILL_BYTES_PER_TOKEN if self.spills else 0
@@ -634,8 +680,9 @@ class MemoryPlan:
         # YaRN past the native window (Status.cpp appendRopeScaling).
         self.rope_scaling = (
             {"type": "yarn", "factor": window / MAX_CONTEXT_TOKENS, "original_context_tokens": MAX_CONTEXT_TOKENS}
-            # Inkling-2-Mini has no RoPE to stretch: its window is its own.
-            if window > MAX_CONTEXT_TOKENS and not self.inkling
+            # Inkling-2-Mini has no RoPE to stretch, and Qwen4-35B-A3B's window is
+            # its own (1.7.6).
+            if window > MAX_CONTEXT_TOKENS and not self.inkling and family != "Qwen4-35B-A3B"
             else None
         )
 
@@ -662,7 +709,9 @@ class MemoryPlan:
     def lane_state_bytes(settings: ServeSettings) -> int:
         """One lane's state; --state-format bf16 (1.3.2) halves each recurrent state."""
         family = _family(settings.model)
-        state = {"Qwen3.6-35B-A3B": 96, "Qwen3.5-122B-A10B": 140, "Flint": 2}.get(family, 160) * MIB
+        state = {"Qwen3.6-35B-A3B": 96, "Qwen4-35B-A3B": 96, "Qwen3.5-122B-A10B": 140, "Flint": 2}.get(
+            family, 160
+        ) * MIB
         return state // 2 if settings.state_format == "bf16" else state
 
     def status_json(self, valid: bool = True) -> dict:
@@ -681,10 +730,18 @@ class MemoryPlan:
         # asked, serves less; zero when it serves as much.
         budget["default_lanes_context_tokens"] = 0
         budget["context_bounds"] = dict(self.context_bounds)
+        # 1.7.4-1.8.0: the memory cached states may take, the requests this start
+        # serves at once, the smallest KV extent, what more requests would take
+        # and serve, and the model's page and window tables.
+        budget["cached_states_bytes"] = 0
+        budget["concurrent_requests"] = MAX_BATCH_WIDTH
+        budget["kv_smallest_extent_pages"] = budget["kv_extent_pages"]
+        budget["more_requests_bytes"] = 0
+        budget["more_requests_context_tokens"] = 0
         if self.flint:
-            # MemoryPlan.cpp toStatusJson (1.4.1): a windowed target's Slim page and
-            # the Full pages a lane keeps.
-            budget["kv_window"] = {"slim_page_bytes": self.slim_page_bytes, "floor_pages": self.window_floor_pages}
+            # MemoryPlan.cpp toStatusJson (1.4.1): the Full pages a lane keeps; 1.8.0
+            # dropped the Slim page's bytes with --kv-window-trim.
+            budget["kv_window"] = {"floor_pages": self.window_floor_pages}
         if valid:
             return {
                 "valid": True,
@@ -725,6 +782,10 @@ class MemoryPlan:
                         "streamed_table_bytes": self.table_bytes,
                         "ane_ffn_bytes": b.ane_ffn_bytes,
                         "state_staging_bytes": b.state_staging_bytes,
+                        # 1.8.0: the KV page table's and a windowed target's window
+                        # table's memory (invented: a page's entry is 16 bytes).
+                        "page_table_bytes": b.kv_capacity_pages * 16,
+                        "window_table_bytes": b.kv_capacity_pages * 16 if self.windowed else 0,
                     },
                 },
                 "budget": budget,
@@ -896,6 +957,9 @@ class FakeEngine:
         self.engine_error: str | None = None
         self.fatal_error: str | None = None
         self.closing = False
+        # 1.8.0's --shutdown-timeout drain: new and waiting requests get 503
+        # server_shutdown while running ones finish (server/server.py _drain).
+        self.draining = False
         self.ready = False
         # server.py main() creates the backend after the chat-template line;
         # from then on its cleanup prints "Stopping ·", even after a failed start.
@@ -939,7 +1003,11 @@ class FakeEngine:
             "submitted": 0,
             "completed": 0,
             "cancelled": 0,
+            "timed_out": 0,
             "failed": 0,
+            # 1.8.0's prompt tokens of started requests and why reuse ended.
+            "started_prompt_tokens": 0,
+            "reuse_ends": {"nothing_matched": 0, "prefix_end": 0, "kv_without_state": 0, "disk_read_failed": 0},
             "queued": 0,
             "prefilling": 0,
             "decoding": 0,
@@ -1073,6 +1141,15 @@ class FakeEngine:
             log_startup(
                 f"SSD cache off: its quota holds no state of {state_bytes // MIB} MiB; no state staging is set aside."
             )
+        # RuntimeResources.mm kvFormatRefusal (1.8.0): NVFP4 KV is Qwen4-35B-A3B's
+        # alone; another family's start stops before anything is planned.
+        if s.kv_format == "nvfp4" and not _qwen4(s.model):
+            kv_refusal = (
+                "--kv-format nvfp4 is the KV format Qwen4-35B-A3B was trained with; "
+                f"{self._model_name()} takes int8 or bf16"
+            )
+            write_stderr_line(f"error: runtime bootstrap failed [resource_assembly/configuration]: {kv_refusal}")
+            raise StartupFailed(kv_refusal)
         # RuntimeResources.mm:808-820 (1.4.0): the streamed stores' settings,
         # ignored or refused before the weights load.
         self._report_ignored_stores()
@@ -1133,7 +1210,7 @@ class FakeEngine:
         # window with YaRN (1.4.0); auto never passes the native window.
         bounds = plan.context_bounds
         held = {"model": bounds["window"], "memory": bounds["resident"], "disk": bounds["disk"]}[bounds["bound"]]
-        held = min(held, MAX_YARN_CONTEXT_TOKENS)
+        held = min(held, MAX_SERVED_CONTEXT_TOKENS)
         if cfg.auto_context is not None:
             held = min(held, cfg.auto_context)
         held = max(held, automatic)
@@ -1171,7 +1248,9 @@ class FakeEngine:
     # --- 1.4.0's streamed stores, verify rows and KV on the SSD cache -------
     def _model_name(self) -> str:
         """The loaded model's name in startup lines: its family."""
-        return "Qwen3.8-Flash-Next" if _flash_next(self.settings.model) else _family(self.settings.model)
+        if _flash_next(self.settings.model) and not _qwen4(self.settings.model):
+            return "Qwen3.8-Flash-Next"
+        return _family(self.settings.model)
 
     def _kv_window(self, pages_used: int) -> dict:
         """Status.cpp appendKvWindow (1.4.1): a windowed target's (Flint's) pages, its
@@ -1181,16 +1260,13 @@ class FakeEngine:
         if plan is None or not plan.windowed:
             return {}
         full = min(pages_used, plan.window_pages * max(1, self.c["publications"]))
-        slim = max(0, pages_used - full)
+        # 1.8.0 removed --kv-window-trim and its Full/Slim page counts; a window's
+        # units are what a request's window holds now.
         return {
             "window": {
                 "window_pages": plan.window_pages,
-                "trim": True,
-                "full_pages": full,
-                "slim_pages": slim,
-                "slim_bytes": slim * plan.slim_page_bytes,
                 "pinned_blocks": min(full, plan.window_pages * len(self.prefix_cache)),
-                "trimmed_pages": slim,
+                "window_units": -(-pages_used // plan.window_pages) if pages_used else 0,
                 "upgrades": 0,
                 "refused_states": 0,
             }
@@ -1199,7 +1275,7 @@ class FakeEngine:
     def _streamable(self) -> tuple[int, int]:
         """What streams of the target: its routed experts' and PLE table's bytes."""
         name = self._model_name()
-        return ROUTED_EXPERT_BYTES.get(name, 0), PLE_TABLE_BYTES if name == "Qwen3.8-Flash-Next" else 0
+        return ROUTED_EXPERT_BYTES.get(name, 0), PLE_TABLE_BYTES_BY_FAMILY.get(name, 0)
 
     def _report_ignored_stores(self) -> None:
         """RuntimeResources.mm reportIgnoredSetting (lines 349-358): a size for a
@@ -1464,7 +1540,7 @@ class FakeEngine:
     def refusal(self) -> APIError | None:
         """server/backend.py NativeBackend.refusal."""
         with self.lock:
-            if self.closing:
+            if self.closing or self.draining:
                 return APIError(503, "server is shutting down", "server_shutdown")
             if self.mode == "engine_failed":
                 return APIError(500, self.fatal_error or "engine failed", "engine_failed")
@@ -1620,7 +1696,7 @@ class FakeEngine:
         waited = time.monotonic()
         try:
             while not self.lanes.acquire(timeout=0.05):
-                if self.closing:
+                if self.closing or self.draining:
                     raise APIError(503, "server is shutting down", "server_shutdown")
                 if time.monotonic() >= job.deadline:
                     raise APIError(504, "request timed out", "request_timeout")
@@ -1688,7 +1764,9 @@ class FakeEngine:
         # caps nothing for it (DEVELOPMENT.md, 1.4.1; chat_format.py
         # `prompt_switches_reasoning`, which Inkling-2-Mini's template also leaves
         # false).
-        if job.thinking_token_budget is not None and not (flint or _inkling(self.settings.model)):
+        # 1.8.0: Flint and Inkling follow a thinking budget too (chat_format.py
+        # thinking_budget).
+        if job.thinking_token_budget is not None:
             # A thinking budget (1.3.2) closes the thinking after that many tokens.
             reasoning = reasoning[: job.thinking_token_budget]
         tools = job.tools or []
@@ -1802,6 +1880,8 @@ class FakeEngine:
                 self.c["cache_hits" if matched else "cold_misses"] += 1
                 self.c["kv_hit_tokens"] += matched
                 self.c["reused_tokens"] += matched
+                self.c["started_prompt_tokens"] += len(prompt)
+                self.c["reuse_ends"]["prefix_end" if matched else "nothing_matched"] += 1
                 self.c["active_tokens"] += len(prompt)
             counted_tokens = True
             started = time.monotonic()
@@ -1922,6 +2002,8 @@ class FakeEngine:
             raise
         except APIError as error:
             error_code = error.code
+            if error.code == "request_timeout":
+                outcome = "timed_out"
             raise
         finally:
             with self.lock:
@@ -1974,6 +2056,8 @@ class FakeEngine:
                 0,
                 prefix_tokens=matched,
                 state_source="memory" if matched else None,
+                reuse_end="prefix_end" if matched else "nothing_matched",
+                reuse_end_tokens=matched,
             ),
             first_token_batch_tokens=1 if completion else 0,
             drafted_tokens=cycles * 4,
@@ -2073,6 +2157,8 @@ class FakeEngine:
                         0,
                         prefix_tokens=matched,
                         state_source="memory" if matched else None,
+                        reuse_end="prefix_end" if matched else "nothing_matched",
+                        reuse_end_tokens=matched,
                     ),
                     option_logits=logits,
                 ),
@@ -2088,6 +2174,22 @@ class FakeEngine:
                 self.lanes.release()
 
     # --- shutdown --------------------------------------------------------------
+    def drain(self, seconds: float) -> int:
+        """server/backend.py NativeBackend.drain (1.8.0): refuse new and waiting
+        requests while running ones get `seconds` to finish; the requests still
+        running after it."""
+        with self.lock:
+            self.draining = True
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            with self.lock:
+                if not self.active:
+                    return 0
+            if self.kill_requested.wait(0.05):
+                break
+        with self.lock:
+            return len(self.active)
+
     def close_persistent(self, flushed: bool) -> None:
         if self.persistent is None or not flushed:
             return
@@ -2223,6 +2325,8 @@ class FakeEngine:
             "regrows": 0,
             "arena_bytes": slots * expert,
             "staging_bytes": 43 * expert,
+            # 1.8.0: one slot's bytes, an expert's.
+            "slot_bytes": expert,
             "slots": slots,
             "experts": experts,
             "resident": slots if c["decode_output_tokens"] else slots // 2,
@@ -2393,8 +2497,11 @@ class FakeEngine:
                 "held_behind_refusal": 0,
                 "restoring": 0,
                 "suspended": 0,
-                "draining": False,
+                "draining": self.draining,
                 "oldest_wait_ms": 0.0,
+                # 1.8.0: how long the oldest waiting request has waited without the
+                # engine making progress for it.
+                "stalled_wait_ms": 0.0,
             },
             # 1.6.0: the loop's stall budget (runtime/Supervision.hpp) and its host time a tick.
             "loop": {
@@ -2408,17 +2515,23 @@ class FakeEngine:
                     "build_id": self.build_id,
                     # kv::storageFormatName (1.4.0) names the value layout too.
                     "dtype": (
-                        ("q8s8_f32_scale_per_token_head" if s.kv_format == "int8" else "bf16")
+                        {"int8": "q8s8_f32_scale_per_token_head", "nvfp4": "e2m1_e4m3_scale_per_16"}.get(
+                            s.kv_format, "bf16"
+                        )
                         + f"_k_token_major_v_{value_layout}"
                     ),
                     "block_tokens": KV_PAGE_TOKENS,
+                    # 1.8.0: what else keeps a cache entry apart.
+                    "cached_states": s.cached_states,
+                    "activations": s.served_activations,
                     "rope_scaling": plan.rope_scaling if plan else None,
                 },
                 "kv": {
                     "target_model_sha256": hashlib.sha256(f"target|{s.model}".encode()).hexdigest(),
                     "format": s.kv_format,
-                    "quantization": "symmetric_int8" if s.kv_format == "int8" else "none",
-                    "scale_type": "float32" if s.kv_format == "int8" else "none",
+                    # 1.8.0: NVFP4 is E2M1 in blocks of 16 with an FP8 scale.
+                    "quantization": {"int8": "symmetric_int8", "nvfp4": "e2m1_block16"}.get(s.kv_format, "none"),
+                    "scale_type": {"int8": "float32", "nvfp4": "float8_e4m3"}.get(s.kv_format, "none"),
                     "key_layout": "token_major",
                     "value_layout": value_layout,
                 },
@@ -2571,6 +2684,29 @@ class FakeEngine:
                 "persistent": persistent,
                 "kv_copies": c["durable"],
                 "kv_copy_failures": 0,
+                # 1.8.0: KV rewritten in place, what each kind of write took, damage
+                # found on reading, and what the quota gave up.
+                "kv_rewrites": 0,
+                "kv_rewritten_bytes": 0,
+                "written_by": {
+                    "states": c["durable"] * (self.plan.breakdown.lane_state_bytes if self.plan else 0),
+                    "kv_demotions": c["kv_demotions"] * page,
+                    "kv_copies": max(
+                        0,
+                        c["disk_written_bytes"]
+                        - c["durable"] * (self.plan.breakdown.lane_state_bytes if self.plan else 0)
+                        - c["kv_demotions"] * page,
+                    ),
+                    "kv_window_parts": 0,
+                },
+                "damage": {"checksum_failures": 0, "cut_copies": 0},
+                "quota_given_up": {
+                    "window_parts": 0,
+                    "kv_copies": 0,
+                    "state_copies": 0,
+                    "states": 0,
+                    "states_in_use": 0,
+                },
                 "taken_back": dict(taken_back),
                 "write_behind": {"waiting": 0, "durable": c["durable"], "unneeded": 0, "refused": 0},
             },
@@ -2583,6 +2719,13 @@ class FakeEngine:
                 "kv_disk_hit_tokens": c["kv_restores"] * KV_PAGE_TOKENS,
                 "lost_state_misses": 0,
                 "reused_tokens": c["reused_tokens"],
+                # 1.8.0: the prompt tokens of requests that started, the reused ones
+                # read from the SSD, and the share of prompt tokens reused.
+                "prompt_tokens": c["started_prompt_tokens"],
+                "reused_disk_tokens": c["kv_restores"] * KV_PAGE_TOKENS,
+                "token_hit_rate": (
+                    c["reused_tokens"] / c["started_prompt_tokens"] if c["started_prompt_tokens"] else 0.0
+                ),
                 "deduplicated_kv_tokens": 0,
                 "replay_state_publications": 0,
                 "deduplicated_state_publications": 0,
@@ -2600,6 +2743,7 @@ class FakeEngine:
                 "priority_suspensions": 0,
                 "resource_resumptions": 0,
                 "resource_replay_tokens": 0,
+                "reuse_ends": dict(c["reuse_ends"]),
             },
             "draft_context": {
                 "target_prefill_rows": c["prefill_rows"],
@@ -2672,7 +2816,7 @@ class FakeEngine:
                 "replans": 0,
             },
             "active_requests": active_requests,
-            "requests": {k: c[k] for k in ("submitted", "completed", "cancelled", "failed")},
+            "requests": {k: c[k] for k in ("submitted", "completed", "cancelled", "timed_out", "failed")},
             "metrics": {
                 "ttft_ms": {"p50": _percentile(ttft, 0.5), "p95": _percentile(ttft, 0.95), "samples": len(ttft)},
                 "itl_ms": {"p50": _percentile(itl, 0.5), "p95": _percentile(itl, 0.95), "samples": len(itl)},

@@ -86,6 +86,8 @@ def test_catalog_lists_no_splash_packages(hub_harness) -> None:
     # NVIDIA's NVFP4 checkpoint is a safetensors target ("mlx") in a group of its own;
     # every family loads from a GGUF or an MLX conversion.
     assert groups == {
+        # Qwen4-35B-A3B (Splash 1.7.6) loads from a GGUF or an MLX conversion.
+        "Qwen4-35B-A3B": ["mlx", "gguf"],
         "Qwen3.8-27B": ["mlx", "nvfp4", "gguf"],
         "Qwen3.6-35B-A3B": ["mlx", "gguf"],
         "Flint": ["mlx", "gguf"],
@@ -466,11 +468,11 @@ def test_quality_tiers_follow_the_bit_width_and_dash_what_splash_cannot_load() -
 
 def test_catalog_variants_carry_what_splash_cannot_load() -> None:
     """Every catalog variant had `loadable: null`, so the imatrix file and F16
-    were offered as downloads. UD-Q8_K_XL loads, so /inspect decides it."""
+    were offered as downloads. From Splash 1.7.6 an importance matrix is no
+    target at all, so it is no variant. UD-Q8_K_XL loads, so /inspect decides it."""
     facts = cat.entry_facts("unsloth/Qwen3.8-27B-GGUF", "gguf", _Info(QWEN27_GGUF), 64 * GIB)
     by = {v["name"]: v for v in facts["variants"]}
-    assert by["imatrix_unsloth"]["loadable"] is False
-    assert by["imatrix_unsloth"]["reason"] == cat.NOT_A_MODEL
+    assert "imatrix_unsloth" not in by
     assert by["UD-Q8_K_XL"]["loadable"] is None and by["UD-Q8_K_XL"]["reason"] is None
     assert "mmproj-BF16" not in by  # the projector is no variant
     # BF16/ holds one part of two: listed, never offered.

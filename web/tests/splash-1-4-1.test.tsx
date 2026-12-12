@@ -20,7 +20,7 @@ beforeEach(() => {
 describe('offline catalog', () => {
   it('lists Flint, Ornith-1.5-122B and the pruned Flash-Next', () => {
     const families = Object.fromEntries(catalogSeed().families.map((f) => [f.family, f]));
-    expect(Object.keys(families)).toEqual(['Qwen3.8-27B', 'Qwen3.6-35B-A3B', 'Flint', 'Qwen3.5-122B-A10B', 'Qwen3.8-Flash-Next', 'Inkling-2-Mini']);
+    expect(Object.keys(families)).toEqual(['Qwen4-35B-A3B', 'Qwen3.8-27B', 'Qwen3.6-35B-A3B', 'Flint', 'Qwen3.5-122B-A10B', 'Qwen3.8-Flash-Next', 'Inkling-2-Mini']);
     expect(families['Flint']!.groups.map((g) => g.format)).toEqual(['mlx', 'gguf']);
     const flint = families['Flint']!.groups.flatMap((g) => g.entries);
     expect(flint.map((e) => e.id)).toEqual(['mlx-community/flint-mixed-3-4bit', 'unsloth/flint-GGUF']);
@@ -32,17 +32,15 @@ describe('offline catalog', () => {
 });
 
 describe('Cache band', () => {
-  const window = { window_pages: 16, trim: true, full_pages: 20, slim_pages: 10, slim_bytes: 4_730_880, pinned_blocks: 16, trimmed_pages: 12, upgrades: 0, refused_states: 0 };
+  // Splash 1.8.0's kv.window: --kv-window-trim and its Full/Slim pages are gone.
+  const window = { window_pages: 16, pinned_blocks: 4, window_units: 6, upgrades: 0, refused_states: 0 };
 
-  it('shows a sliding-window target’s full and slim pages', () => {
+  it('shows a sliding-window target’s window', () => {
     const { container } = render(<CacheBand raw={{ kv: { pages_active: 30, window } }} stopped={false} />);
-    expect(container.textContent).toContain('Sliding window · 20 full pages, 10 slim pages in 4.5 MB · 12 trimmed');
+    expect(container.textContent).toContain('Sliding window · 16 pages a window · 6 blocks hold theirs · 4 pinned by cached states');
   });
 
-  it('says when trimming is off and shows nothing for other targets', () => {
-    const off = render(<CacheBand raw={{ kv: { window: { ...window, trim: false } } }} stopped={false} />);
-    expect(off.container.textContent).toContain('Sliding window · 20 full pages · trimming off');
-    off.unmount();
+  it('shows nothing for other targets', () => {
     const plain = render(<CacheBand raw={{ kv: { pages_active: 3 } }} stopped={false} />);
     expect(plain.container.textContent).not.toContain('Sliding window');
   });

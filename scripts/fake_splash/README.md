@@ -1,11 +1,11 @@
 # Fake Splash engine
 
-A stdlib-only stand-in for Homebrew's `splash` 1.7.3 package. The
+A stdlib-only stand-in for Homebrew's `splash` 1.8.0 package. The
 manager, the web app's Playwright tests and local development use it in place
 of the real engine, so nothing needs a model, Metal or the network. It runs
 under any Python 3.12+, including Splash's bundled interpreter.
 
-Every engine fact it reproduces was checked against `./splash` at tag `1.7.3`.
+Every engine fact it reproduces was checked against `./splash` at tag `1.8.0`.
 Comments in `pkg/server/fake_engine.py` and `fake_server.py` give the source
 file and line for each output string.
 
@@ -17,12 +17,12 @@ pkg/                     laid out like $(brew --prefix)/opt/splash (bin/) and it
 ├── libexec -> .         so pkg/ also works as an opt/splash prefix
 ├── python/bin/python3   runs $FAKE_SPLASH_PYTHON, else the first Python ≥ 3.12 on PATH
 ├── engine/splash        answers `device-check` only (FAKE_SPLASH_DEVICE_CHECK=fail refuses the Mac)
-├── release.json         {"version": "1.7.3", ...}
+├── release.json         {"version": "1.8.0", ...}
 ├── install/
 │   ├── launcher.py      `splash --version | serve | claude|opencode|codex|hermes|pi [--port PORT] [-- ARGS]`
 │   ├── models.py        fake installer, same CLI as the real install/models.py
 │   ├── paths.py         DATA from SPLASH_GUI_FAKE_DATA (never ~/Library/Application Support/Splash)
-│   ├── families.py      verbatim copy (names, draft repos, chat formats, sampling and vision, 1.7.3)
+│   ├── families.py      verbatim copy (names, draft repos, chat formats, sampling and vision, 1.8.0)
 │   ├── clients.py       verbatim copy: the coding-client configurator `splash launch` uses (Hermes needs PyYAML in the interpreter to write its profile; `--print` does not)
 │   ├── signatures.py    each family's config fields; stands in for the engine's model-check
 │   └── upstream.py      inspect_target/check_model stand-in for the compatibility helper
@@ -44,7 +44,7 @@ tests/                   the fake's own tests
 
 ```sh
 export SPLASH_GUI_FAKE_DATA=/tmp/fake-splash HF_HUB_CACHE=/tmp/fake-splash/models
-scripts/fake_splash/pkg/bin/splash --version          # Splash 1.7.3
+scripts/fake_splash/pkg/bin/splash --version          # Splash 1.8.0
 scripts/fake_splash/pkg/bin/splash serve --model unsloth/Qwen3.6-35B-A3B-GGUF:UD-Q4_K_M --port 8001 --no-webui
 curl -s localhost:8001/v1/chat/completions -H 'content-type: application/json' \
   -d '{"messages":[{"role":"user","content":"hi"}],"stream":true}'
@@ -219,7 +219,10 @@ blob stays.
 - Per-request log lines (`Started ·`, `Done ·`, `Cancelled ·`, `Error · code`) come from the copied `diagnostics.print_request` and cover generation requests; judgments and System One requests log none. Each request's speculative decoding is invented (about 2.4 tokens a cycle) and reported in its `timings`, `metrics.speculation` and `/status.metrics`.
 - `POST /v1/memory/release` releases the weights while no request is in service or restoring (200), and answers 409 `engine_busy` otherwise; the next request restores them, with `/status.weights.restoring` true meanwhile.
 - The streamed stores (1.4.0) use invented sizes: a 35B-A3B's routed experts are 17,920 MiB over 40 layers (448 MiB the smallest store), Flash-Next's 30,000 MiB over 48, and its PLE table 28.8 GB (64 MiB the smallest row cache). Auto streams Flash-Next's table and experts and loads a 35B-A3B's whole; a size streams them. The startup lines, refusals and `--verify-rows` line follow RuntimeResources.mm, with the model's family as its name.
-- Flint and Ornith-1.5-122B (1.4.1) use invented weights and states (Flint 23,300 MiB with a 770 MiB draft, Ornith 74,000 MiB with 1,780 MiB) and their real KV geometry. Flint's `kv.window` splits the used pages into the Full ones its window and states keep and Slim ones; it decides itself whether to reason (a last user message of four words or more), ignores a thinking budget, and refuses a `--max-context` past 262,144 as the engine's argument check does.
+- Flint and Ornith-1.5-122B (1.4.1) use invented weights and states (Flint 23,300 MiB with a 770 MiB draft, Ornith 74,000 MiB with 1,780 MiB) and their real KV geometry. Flint's `kv.window` reports its window's pages, the blocks cached states pin and the window units blocks hold (1.8.0's shape); it decides itself whether to reason (a last user message of four words or more), follows a thinking budget from 1.8.0, and refuses a `--max-context` past 262,144 as the engine's argument check does.
 - `cache_salt` keys the fake's prefix cache, so a salted request shares cached prompts only with requests of the same salt. Deduplicated KV tokens are always 0.
-- Inkling-2-Mini (1.7.3) has invented weights and states (25,000 MiB with a 990 MiB draft) and its real KV geometry: 48 applications of 8 KV heads over 128, 40 of them sliding over 1,023 tokens, and a context of 1,048,576. Like Flint it decides itself when to reason, so a thinking budget caps nothing. Its state is 1,916,928 bytes, and its vision input is counted as a placeholder.
+- Inkling-2-Mini (1.7.3) has invented weights and states (25,000 MiB with a 990 MiB draft) and its real KV geometry: 48 applications of 8 KV heads over 128, 40 of them sliding over 1,023 tokens, served up to 1,010,000 tokens. Like Flint it decides itself when to reason; from 1.8.0 a thinking budget caps it. Its state is 1,916,928 bytes, and its vision input is counted as a placeholder.
 - Reused cached state (1.7.3) reports `prefix_tokens`, `state_source` (`memory` or `disk`) and `lost_state`, and the SSD cache reports its split reads and its hourly and daily write totals; `disk.off_reason` is worded for a volume with too little room. `--recalibrate-ane` accepts a dense model only and changes nothing.
+- Qwen4-35B-A3B (1.8.0) has invented weights (21,000 MiB with a 760 MiB draft) and its real KV geometry (10 full-attention layers of 2 KV heads over 256). It is served as Flash-Next is (block-sparse KV that can spill to the SSD cache, streamed experts, an 11.5 GB PLE table), up to its native 1,048,576 tokens without YaRN; the other Qwen families stop at 1,010,000. `--kv-format nvfp4` loads only for it, and any other family's start is refused with the engine's words. Its default activations are BF16, as Inkling's are; `identity.cache.activations` reports what runs.
+- 1.8.0's other options parse and reach `/status` where they show: `--weights`, `--ple-file-cache`, `--cache-history-spacing`, `--strict-thinking` and `--loop-adapter` change nothing else, and `--draft-revision` is accepted but the fake Hub keeps one revision of each draft. `--shutdown-timeout` drains as the real server does: the first SIGINT prints `Stopping · running requests get up to N s to finish…`, answers new and waiting requests with 503 `server_shutdown`, and lets running ones finish; `0` stops at once.
+- Usage reports `reuse_end` and `reuse_end_tokens` (`nothing_matched` or `prefix_end`), and `/status` the new cache, disk, admission, budget and request counters with plausible values; `kv.window` has 1.8.0's shape, without `--kv-window-trim`'s Full and Slim pages. The fake upstream skips MTP heads and importance matrices (1.7.6) but still selects GGUFs as 1.6.0 did otherwise.

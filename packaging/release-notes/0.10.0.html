@@ -1,0 +1,18 @@
+<!--
+  Release notes for 0.10.0 (TEMPLATE.html says how these are used).
+-->
+<h2>Splashboard 0.10.0</h2>
+<p>Splashboard now requires Splash 1.8.0. Update the engine with <code>brew upgrade incoai/tap/splash</code>, or from Settings → About.</p>
+<ul>
+  <li>Serves Qwen4-35B-A3B, Splash's newest model family: a mixture of experts with sparse attention, vision, and a native context of 1,048,576 tokens. The catalog offers the Unsloth and ggml-org GGUFs and an MLX conversion, and it pairs with Inco's 0.79 GB DFlash2 draft. Ternary Bonsai 2.5 joins the Qwen3.8-27B models.</li>
+  <li>4-bit KV (NVFP4) for Qwen4-35B-A3B, the format it was trained with: about 0.58× the memory of INT8, so about 70% more context. Set it in that model's settings.</li>
+  <li>New settings: <b>Weights</b> (Auto loads BF16 and F16 weights as Q8_0, about half their memory), <b>Stop grace</b> (running requests get up to this long to finish when the engine stops), <b>Finish thinking</b>, <b>Earlier turns</b> for the SSD cache, <b>PLE file cache</b>, a <b>Draft revision</b> and a <b>Loop adapter</b> for looped Qwen4.</li>
+  <li><b>Activations</b> now default to each model's own: BF16 for Inkling 2 and Qwen4, Auto for the others. A setting you chose yourself is kept.</li>
+  <li>Status shows the share of prompt tokens the cache reused and why reuse ended, what the SSD cache wrote for states and for KV, what it gave up when its quota was full, and any damaged copies it found. Usage records why a request's cache reuse ended.</li>
+  <li>Chat tells a prompt that doesn't fit in memory or the SSD cache apart from one longer than the context, and says when Splash was stopping.</li>
+  <li>The model browser follows Splash's new GGUF rules: MTP heads and importance matrices are no longer listed as variants, and shared n-gram tables, one-file folders and dot-named files are understood.</li>
+  <li>Live charts stay readable when a line is nearly flat, such as a steady decode speed.</li>
+  <li>Splash 1.8.0 decodes Qwen4 agent turns 16.5% faster on average than 1.7.8, and Inkling 2 and Flint now honour thinking budgets. Switching a Qwen4 model to the new draft starts a fresh persistent cache once.</li>
+</ul>
+<p>Engine: <a href="https://github.com/incoai/splash">Splash</a> by inco.ai, 1.8.0 or newer (Homebrew <code>incoai/tap/splash</code>). Restart the server after upgrading Splash. Splashboard is not an inco.ai product.</p>
+<p>Splashboard is not notarized. On a first install, open it once from System Settings → Privacy &amp; Security → Open Anyway.</p>

@@ -274,7 +274,7 @@ def test_repair_drops_only_bad_values(paths: Paths) -> None:
         json.dumps(
             {
                 "version": 1,
-                "global": {"serve": {"max_context": "999K", "queue_size": 8}, "bogus": {"x": 1}},
+                "global": {"serve": {"max_context": "1025K", "queue_size": 8}, "bogus": {"x": 1}},
             }
         )
     )
@@ -535,7 +535,7 @@ def test_v3_moves_the_streamed_store_and_verify_flags_into_settings(paths: Paths
     assert serve.verify_rows == "all"
     assert store.current.global_.engine.extra_flags[0].flag == "--some-new-flag"
     assert len(store.current.global_.engine.extra_flags) == 1
-    assert json.loads(paths.settings_file.read_text())["version"] == SETTINGS_VERSION == 4
+    assert json.loads(paths.settings_file.read_text())["version"] == SETTINGS_VERSION == 5
 
     refused = [
         {"flag": "--sparse-kv-memory", "value": "off"},

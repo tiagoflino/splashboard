@@ -22,10 +22,12 @@ from ..settings.effective import EffectiveServe, effective_serve
 from ..settings.model import ExtraFlag
 from ..settings.store import SettingsStore
 from ..settings.validation import (
+    HISTORY_NEEDS_CACHE,
     PERSISTENT_NEEDS_CACHE,
     REASONING_EFFORT_CONFLICT,
     WRITES_NEED_CACHE,
     managed_flag_for,
+    nvfp4_refusal,
 )
 
 ENGINE_HOST = "127.0.0.1"
@@ -88,6 +90,11 @@ def serve_flags(
     cache_writes = p.parse_max_cache_disk_writes(serve.max_cache_disk_writes)
     if cache_writes and cache_disk == 0:
         raise LaunchError(WRITES_NEED_CACHE)
+    spacing = p.parse_cache_history_spacing(serve.cache_history_spacing)
+    if spacing != p.DEFAULT_CACHE_HISTORY_SPACING and cache_disk == 0:
+        raise LaunchError(HISTORY_NEEDS_CACHE)
+    if serve.kv_format == "nvfp4" and (refusal := nvfp4_refusal(serve.model)):
+        raise LaunchError(refusal)
 
     argv: list[str] = []
     if serve.revision:
@@ -122,16 +129,23 @@ def serve_flags(
         ]
     if serve.thinking_end_text is not None:
         argv += _opt("--thinking-end-text", p.check_thinking_end_text(serve.thinking_end_text))
+    if serve.strict_thinking:
+        argv.append("--strict-thinking")
     if p.parse_kv_format(serve.kv_format) != "int8":
         argv += ["--kv-format", serve.kv_format]
     if p.parse_state_format(serve.state_format) != "fp32":
         argv += ["--state-format", serve.state_format]
-    if p.parse_weights(serve.weights) != "original":
-        argv += ["--weights", serve.weights]
     if p.parse_cached_states(serve.cached_states) != "int8":
         argv += ["--cached-states", serve.cached_states]
-    if p.parse_activations(serve.activations) != "auto":
-        argv += ["--activations", serve.activations]
+    # "default" passes nothing: the model's own (bf16 for Inkling 2 and Qwen4).
+    if serve.activations != "default":
+        argv += ["--activations", p.parse_activations(serve.activations)]
+    if p.parse_weights(serve.weights) != "original":
+        argv += ["--weights", serve.weights]
+    if serve.ple_file_cache:
+        argv += ["--ple-file-cache", "on"]
+    if serve.loop_adapter:
+        argv += _opt("--loop-adapter", p.parse_loop_adapter(serve.loop_adapter))
     if serve.chat_template_file:
         argv += _opt("--chat-template-file", p.parse_chat_template_file(serve.chat_template_file))
     if p.parse_max_memory(serve.max_memory) is not None:
@@ -149,10 +163,7 @@ def serve_flags(
         argv += ["--max-cache-disk", serve.max_cache_disk.strip()]
     if cache_writes:
         argv += ["--max-cache-disk-writes", serve.max_cache_disk_writes.strip()]
-    if (
-        p.parse_cache_history_spacing(serve.cache_history_spacing)
-        != p.DEFAULT_CACHE_HISTORY_SPACING
-    ):
+    if spacing != p.DEFAULT_CACHE_HISTORY_SPACING:
         argv += ["--cache-history-spacing", serve.cache_history_spacing.strip()]
     if serve.persistent_cache:
         argv += ["--persistent-cache", "--cache-dir", str(cache_dir)]
@@ -166,8 +177,6 @@ def serve_flags(
         argv += ["--max-image-pixels", str(serve.max_image_pixels)]
     if serve.request_timeout is not None:
         argv += ["--request-timeout", _number(p.parse_request_timeout(repr(serve.request_timeout)))]
-    if p.parse_shutdown_timeout(serve.shutdown_timeout) != p.DEFAULT_SHUTDOWN_TIMEOUT:
-        argv += ["--shutdown-timeout", serve.shutdown_timeout.strip()]
     if p.parse_queue_size(str(serve.queue_size)) != p.DEFAULT_QUEUE_SIZE:
         argv += ["--queue-size", str(serve.queue_size)]
     requests = p.parse_concurrent_requests(str(serve.max_concurrent_requests))
@@ -175,6 +184,8 @@ def serve_flags(
         argv += ["--max-concurrent-requests", str(requests)]
     if p.parse_idle_release(serve.idle_release) != p.DEFAULT_IDLE_RELEASE_S:
         argv += ["--idle-release", serve.idle_release.strip()]
+    if p.parse_shutdown_timeout(serve.shutdown_timeout) != p.DEFAULT_SHUTDOWN_TIMEOUT_S:
+        argv += ["--shutdown-timeout", serve.shutdown_timeout.strip()]
     if serve.disable_ane:
         argv.append("--disable-ane")
     if p.parse_verify_rows(serve.verify_rows) != "auto":

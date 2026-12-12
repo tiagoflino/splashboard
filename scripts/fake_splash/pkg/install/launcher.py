@@ -200,9 +200,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--draft-model",
         type=model_artifacts.parse_draft_model,
         metavar="DRAFT",
-        help="DFlash2 draft repository or local directory to use instead of the "
-        "automatically selected one (a local directory with --model-dir)",
+        help="override the family's default DFlash2 draft with a repository or local "
+        "directory containing BF16 draft weights (a local directory with --model-dir)",
     )
+    # 1.8.0: the draft's branch, tag or commit.
     model.add_argument(
         "--draft-revision",
         metavar="REVISION",
@@ -252,8 +253,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             parser.error(f"SPLASH_PORT: {error}")
     if args.command == "serve":
         if args.model_dir is not None:
-            if args.revision is not None:
-                parser.error("--revision cannot be used with --model-dir")
+            for flag, value in (("--revision", args.revision), ("--draft-revision", args.draft_revision)):
+                if value is not None:
+                    parser.error(f"{flag} cannot be used with --model-dir")
             if args.draft_model is not None and not Path(args.draft_model).is_dir():
                 parser.error("--draft-model must be a local DFlash2 draft directory with --model-dir")
         elif args.mmproj is not None:
@@ -328,11 +330,7 @@ def _ensure_installed(selection: model_artifacts.Selection) -> None:
         selection.model,
         "prepare",
     ]
-    for flag, value in (
-        ("--revision", selection.revision),
-        ("--draft-model", selection.draft_model),
-        ("--draft-revision", selection.draft_revision),
-    ):
+    for flag, value in (("--revision", selection.revision), ("--draft-model", selection.draft_model)):
         if value is not None:
             command[-1:-1] = [flag, value]
     if selection.language_only:
@@ -405,7 +403,6 @@ def serve(args: argparse.Namespace, argv: list[str]) -> int:
                 revision=args.revision,
                 language_only=args.language_only,
                 draft_model=args.draft_model,
-                draft_revision=args.draft_revision,
             )
             _ensure_installed(selection)
         from server import fake_server

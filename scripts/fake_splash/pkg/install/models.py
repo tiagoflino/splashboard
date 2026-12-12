@@ -211,14 +211,10 @@ def selection_link(
     revision: str | None = None,
     language_only: bool = False,
     draft_model: str | None = None,
-    draft_revision: str | None = None,
 ) -> Path:
     repo_id, variant = split_model_id(model_id)
-    if revision or language_only or draft_model or draft_revision:
-        selection = json.dumps(
-            [model_id, revision, language_only, draft_model, draft_revision],
-            separators=(",", ":"),
-        )
+    if revision or language_only or draft_model:
+        selection = json.dumps([model_id, revision, language_only, draft_model], separators=(",", ":"))
         return models / ".selections" / hashlib.sha256(selection.encode()).hexdigest()
     if variant is None:
         return models / repo_id
@@ -233,7 +229,6 @@ class Selection:
     revision: str | None
     language_only: bool
     draft_model: str | None
-    draft_revision: str | None
     models_root: Path
     link: Path
 
@@ -246,7 +241,6 @@ class Selection:
         revision: str | None = None,
         language_only: bool = False,
         draft_model: str | None = None,
-        draft_revision: str | None = None,
     ) -> Selection:
         repo_id, variant = split_model_id(model)
         root = Path(models_root).resolve()
@@ -256,19 +250,8 @@ class Selection:
             revision=revision,
             language_only=language_only,
             draft_model=draft_model,
-            draft_revision=draft_revision,
         )
-        return cls(
-            model,
-            repo_id,
-            variant,
-            revision,
-            language_only,
-            draft_model,
-            draft_revision,
-            root,
-            link,
-        )
+        return cls(model, repo_id, variant, revision, language_only, draft_model, root, link)
 
 
 def installation_kind(link: Path) -> str | None:
@@ -324,7 +307,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="the DFlash2 draft's repository or local directory, in place of the "
         "family's released one (required for a family without one)",
     )
-    parser.add_argument("--draft-revision", help="optional draft branch, tag or commit")
     parser.add_argument(
         "--language-only",
         action="store_true",
@@ -373,6 +355,8 @@ def family_of(repo_id: str):
         return by_name["Flint"]
     if "inkling" in name:
         return by_name["Inkling-2-Mini"]
+    if "qwen4" in name:
+        return by_name["Qwen4-35B-A3B"]
     # Ornith-1.5-122B is a fine-tune of Qwen3.5-122B-A10B, and that family (1.4.1).
     if "122b" in name:
         return by_name["Qwen3.5-122B-A10B"]

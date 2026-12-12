@@ -24,13 +24,14 @@ from pydantic import (
 
 from . import parsers as p
 
-SETTINGS_VERSION = 4
+SETTINGS_VERSION = 5
 
 Theme = Literal["light", "dark", "system"]
-KvFormat = Literal["int8", "bf16"]
+KvFormat = Literal["int8", "bf16", "nvfp4"]
 StateFormat = Literal["fp32", "bf16"]
 CachedStates = Literal["int8", "exact"]
-Activations = Literal["auto", "bf16"]
+# "default" passes no --activations: the model's own (bf16 for Inkling 2 and Qwen4).
+Activations = Literal["default", "auto", "bf16"]
 Weights = Literal["original", "auto"]
 VerifyRows = Literal["auto", "all"]
 ReasoningEffort = Literal["none", "minimal", "low", "medium", "high", "xhigh", "max"]
@@ -163,12 +164,23 @@ class GlobalServeSettings(_Strict):
     kv_format: KvFormat = "int8"
     state_format: StateFormat = "fp32"
     cached_states: CachedStates = "int8"
-    activations: Activations = "auto"
+    activations: Activations = "default"
+    # --weights (1.7.4): original keeps every weight's own format; auto loads BF16 and
+    # F16 projections, experts and the output head as Q8_0.
+    weights: Weights = "original"
+    # --ple-file-cache on (1.8.0): an MLX PLE table's scales and biases through the
+    # macOS file cache.
+    ple_file_cache: bool = False
+    # --cache-history-spacing (1.7.5) as typed: how far apart the SSD cache writes a
+    # conversation's earlier points.
+    cache_history_spacing: str = "8K"
+    # --strict-thinking (1.7.8): no stop token ends a reply inside its thinking.
+    strict_thinking: bool = False
+    # --shutdown-timeout (1.7.4) as typed: what a stop gives running requests.
+    shutdown_timeout: str = "5"
     chat_template_file: str | None = None
     # Requests the engine decodes at once (1.7.1).
     max_concurrent_requests: int = p.DEFAULT_CONCURRENT_REQUESTS
-    # --weights (1.7.4): original, or auto's Q8_0 16-bit projections and head.
-    weights: Weights = "original"
     # --reasoning-effort: every request's effort whatever it asks; null leaves each
     # request's own (and the per-model --default-reasoning-effort).
     reasoning_effort: ReasoningEffort | None = None
@@ -180,17 +192,11 @@ class GlobalServeSettings(_Strict):
     max_cache_disk: SizeText = "auto"
     # --max-cache-disk-writes: a daily write budget; "0" is Splash's default, no limit.
     max_cache_disk_writes: SizeText = "0"
-    # --cache-history-spacing: how far apart the SSD cache writes a conversation's
-    # earlier turns, as typed ("8K", "16384"); Splash's default 8,192 tokens.
-    cache_history_spacing: SizeText = "8K"
     persistent_cache: bool = False
     decode_share: float = p.DEFAULT_DECODE_SHARE
     max_request_size: SizeText = "128M"
     max_image_pixels: int = p.MAX_IMAGE_PIXELS
     request_timeout: float | None = None
-    # --shutdown-timeout: seconds a stop lets running requests finish ("10s", "0",
-    # "off"); Splash's default 5.
-    shutdown_timeout: SizeText = "5"
     queue_size: int = p.DEFAULT_QUEUE_SIZE
     default_reasoning_effort: ReasoningEffort | None = None
     # None = no cap / `</think>` alone, Splash's defaults.
@@ -274,18 +280,6 @@ class GlobalServeSettings(_Strict):
     def _request_timeout(cls, value: float | None) -> float | None:
         return None if value is None else p.parse_request_timeout(repr(float(value)))
 
-    @field_validator("cache_history_spacing")
-    @classmethod
-    def _cache_history_spacing(cls, value: str) -> str:
-        p.parse_cache_history_spacing(value)
-        return value.strip()
-
-    @field_validator("shutdown_timeout")
-    @classmethod
-    def _shutdown_timeout(cls, value: str) -> str:
-        p.parse_shutdown_timeout(value)
-        return value.strip()
-
     @field_validator("queue_size")
     @classmethod
     def _queue_size(cls, value: int) -> int:
@@ -308,6 +302,29 @@ class GlobalServeSettings(_Strict):
     @classmethod
     def _max_concurrent_requests(cls, value: int) -> int:
         return p.parse_concurrent_requests(str(value))
+
+    @field_validator("kv_format")
+    @classmethod
+    def _kv_format(cls, value: str) -> str:
+        if value == "nvfp4":
+            # Every other family refuses it, so it belongs to a model's own settings.
+            raise ValueError(NVFP4_GLOBAL)
+        return value
+
+    @field_validator("cache_history_spacing")
+    @classmethod
+    def _cache_history_spacing(cls, value: str) -> str:
+        p.parse_cache_history_spacing(value)
+        return value.strip()
+
+    @field_validator("shutdown_timeout")
+    @classmethod
+    def _shutdown_timeout(cls, value: str) -> str:
+        p.parse_shutdown_timeout(value)
+        return value.strip()
+
+
+NVFP4_GLOBAL = "4-bit KV (nvfp4) is Qwen4-35B-A3B's alone; set it in that model's settings"
 
 
 class StorageSettings(_Strict):
@@ -556,7 +573,6 @@ class ModelServeOverrides(_Sparse):
 
     revision: str | None = None
     draft_model: str | None = None
-    draft_revision: str | None = None
     language_only: bool = False
     served_model_names: list[str] = Field(default_factory=list)
     announce_served_name: bool = False
@@ -566,7 +582,15 @@ class ModelServeOverrides(_Sparse):
     kv_format: KvFormat = "int8"
     state_format: StateFormat = "fp32"
     cached_states: CachedStates = "int8"
-    activations: Activations = "auto"
+    activations: Activations = "default"
+    weights: Weights = "original"
+    ple_file_cache: bool = False
+    strict_thinking: bool = False
+    # --draft-revision (1.7.4): the draft's branch, tag or commit, as revision pins
+    # the model's.
+    draft_revision: str | None = None
+    # --loop-adapter (1.7.7): a looped Qwen4 adapter's folder, local or OWNER/REPO:FOLDER.
+    loop_adapter: str | None = None
     chat_template_file: str | None = None
     expert_memory: SizeText = "auto"
     ple_memory: SizeText = "auto"
@@ -587,19 +611,19 @@ class ModelServeOverrides(_Sparse):
             ),
         )
 
-    @field_validator("revision")
+    @field_validator("revision", "draft_revision")
     @classmethod
     def _revision(cls, value: str | None) -> str | None:
         if value is not None and (not value or any(c.isspace() for c in value)):
             raise ValueError("must be a branch, tag or commit without spaces")
         return value
 
-    @field_validator("draft_revision")
+    @field_validator("loop_adapter")
     @classmethod
-    def _draft_revision(cls, value: str | None) -> str | None:
-        if value is not None and (not value or any(c.isspace() for c in value)):
-            raise ValueError("must be a branch, tag or commit without spaces")
-        return value
+    def _loop_adapter(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        return p.parse_loop_adapter(value.strip())
 
     @field_validator("draft_model")
     @classmethod
