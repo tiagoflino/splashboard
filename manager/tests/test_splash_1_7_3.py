@@ -1,4 +1,4 @@
-"""Splash 1.7.3 in the manager: the support range, the new engine options, the
+"""Splash 1.7.3 in the manager: the new engine options, the
 reasoning-effort conflict, the Neural Engine recalibration, the SSD cache's split
 reads and write totals, and the cached state a request reuses.
 """
@@ -11,7 +11,6 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 
-from splash_gui.engine import discovery
 from splash_gui.metrics.live import MetricsHub
 from splash_gui.models import catalog as cat
 from splash_gui.proxy.shapes import UsageCapture
@@ -25,14 +24,6 @@ from .test_proxy import usage_row
 
 INKLING = "unsloth/Inkling-2-Mini-GGUF:UD-Q4_K_M"
 FLINT = "unsloth/flint-GGUF:UD-Q4_K_XL"
-
-
-def test_the_supported_range_is_1_7_3() -> None:
-    assert discovery.SUPPORTED_RANGE == ">=1.7.3 <1.8.0"
-    assert discovery.support_for((1, 7, 3)) == "supported"
-    assert discovery.support_for((1, 7, 9)) == "supported"
-    assert discovery.support_for((1, 7, 2)) == "too_old"
-    assert discovery.support_for((1, 8, 0)) == "untested"
 
 
 def test_the_new_defaults_pass_no_flag(paths) -> None:

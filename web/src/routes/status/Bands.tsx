@@ -549,6 +549,27 @@ export function NeuralEngineBand({ raw, stopped }: BandsProps) {
 
 // ---------- Cache ----------
 
+/** Why prompt reuse stopped since the engine started (`cache.reuse_ends`, Splash 1.8.0):
+ * the reasons that happened, or nothing before any did. */
+function reuseEnds(raw: unknown): string | null {
+  const ends = (['nothing_matched', 'prefix_end', 'kv_without_state', 'disk_read_failed'] as const)
+    .map((k) => [k, rawNum(raw, `cache.reuse_ends.${k}`) ?? 0] as const)
+    .filter(([, n]) => n > 0);
+  if (!ends.length) return null;
+  const list = ends.map(([k, n]) => t(`bands.cache.reuse_end.${k}`, { n: count(n) })).join(' · ');
+  return t('bands.cache.reuse_ends', { list });
+}
+
+/** What a full SSD cache gave up to stay within its quota (`disk.quota_given_up`,
+ * Splash 1.8.0); nothing while it gave nothing up. */
+function givenUp(raw: unknown): ComponentChildren {
+  const n = (k: string) => rawNum(raw, `disk.quota_given_up.${k}`) ?? 0;
+  const states = n('states') + n('state_copies');
+  const kv = n('kv_copies') + n('window_parts');
+  if (states + kv === 0) return null;
+  return <span data-testid="ssd-given-up">{t('bands.cache.given_up', { s: count(states), k: count(kv) })}</span>;
+}
+
 export function CacheBand({ raw, stopped }: BandsProps) {
   if (stopped) return <Stopped label={t('bands.cache.label')} />;
   const serve = (settings.value?.settings.global?.serve ?? {}) as { max_cache_disk?: string | number; persistent_cache?: boolean };
@@ -584,14 +605,13 @@ export function CacheBand({ raw, stopped }: BandsProps) {
       t: count(rawNum(raw, 'kv.pages_allocated')),
     }),
     t('bands.cache.kv_bytes', { b: bytes(rawNum(raw, 'kv.allocated_bytes')), r: bytes(rawNum(raw, 'kv.reclaimable_bytes')) }),
-    // A sliding-window target (Flint, Splash 1.4.1): pages every window has passed give up
-    // their windowed layers' K/V, so they take less memory ("slim").
+    // A sliding-window target (Flint, Inkling 2): the pages a window reads, the blocks that
+    // hold their window unit, and those cached states' tails pin (Splash 1.8.0's shape).
     rawGet(raw, 'kv.window') && typeof rawGet(raw, 'kv.window') === 'object'
-      ? t(rawGet(raw, 'kv.window.trim') === false ? 'bands.cache.window_off' : 'bands.cache.window', {
-          f: count(rawNum(raw, 'kv.window.full_pages')),
-          s: count(rawNum(raw, 'kv.window.slim_pages')),
-          b: bytes(rawNum(raw, 'kv.window.slim_bytes')),
-          n: count(rawNum(raw, 'kv.window.trimmed_pages')),
+      ? t('bands.cache.window', {
+          w: count(rawNum(raw, 'kv.window.window_pages')),
+          u: count(rawNum(raw, 'kv.window.window_units')),
+          p: count(rawNum(raw, 'kv.window.pinned_blocks')),
         })
       : null,
     t('bands.cache.states', {
@@ -603,6 +623,16 @@ export function CacheBand({ raw, stopped }: BandsProps) {
     (rawNum(raw, 'cache.lost_state_misses') ?? 0) > 0
       ? t('bands.cache.lost', { n: count(rawNum(raw, 'cache.lost_state_misses')) })
       : null,
+    // Splash 1.8.0: the share of prompt tokens the cache served, and why reuse stopped.
+    (rawNum(raw, 'cache.prompt_tokens') ?? 0) > 0
+      ? t('bands.cache.reused', {
+          p: formatPercent(rawNum(raw, 'cache.token_hit_rate'), 0),
+          r: count(rawNum(raw, 'cache.reused_tokens')),
+          n: count(rawNum(raw, 'cache.prompt_tokens')),
+          d: count(rawNum(raw, 'cache.reused_disk_tokens')),
+        })
+      : null,
+    reuseEnds(raw),
     checkpoints ? t('bands.cache.checkpoints', { list: checkpoints }) : null,
     t('bands.cache.evictions', { n: count(rawNum(raw, 'state.in_use_evictions')) }),
   ];
@@ -678,6 +708,26 @@ export function CacheBand({ raw, stopped }: BandsProps) {
                     ` · ${t('bands.cache.wear_weights', { v: bytes(rawNum(raw, 'disk.weights_read_bytes')) })}`}
                   {(rawNum(raw, 'disk.writes_deferred_ms') ?? 0) > 0 && ` · ${t('bands.cache.deferred', { v: formatMs(rawNum(raw, 'disk.writes_deferred_ms')) })}`}
                 </span>
+                {rawGet(raw, 'disk.written_by') !== undefined && (
+                  <span>
+                    {t('bands.cache.written_by', {
+                      s: bytes(rawNum(raw, 'disk.written_by.states')),
+                      d: bytes(rawNum(raw, 'disk.written_by.kv_demotions')),
+                      c: bytes(rawNum(raw, 'disk.written_by.kv_copies')),
+                    })}
+                    {(rawNum(raw, 'disk.kv_rewrites') ?? 0) > 0 &&
+                      ` · ${t('bands.cache.rewrites', { n: count(rawNum(raw, 'disk.kv_rewrites')), b: bytes(rawNum(raw, 'disk.kv_rewritten_bytes')) })}`}
+                  </span>
+                )}
+                {givenUp(raw)}
+                {(rawNum(raw, 'disk.damage.checksum_failures') ?? 0) + (rawNum(raw, 'disk.damage.cut_copies') ?? 0) > 0 && (
+                  <span class="acc" data-accent="true" data-testid="ssd-damage">
+                    {t('bands.cache.damage', {
+                      c: count(rawNum(raw, 'disk.damage.checksum_failures')),
+                      t: count(rawNum(raw, 'disk.damage.cut_copies')),
+                    })}
+                  </span>
+                )}
                 {(rawNum(raw, 'disk.written_last_hour_bytes') ?? 0) > 0 && (
                   <span>
                     {t('bands.cache.written_recent', {

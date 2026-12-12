@@ -342,7 +342,7 @@ export function claudeEnv({ baseUrl, model, key, context }: ClaudeEnvInput): str
     lines.push(`export CLAUDE_CODE_MAX_CONTEXT_TOKENS=${context}`, `export CLAUDE_CODE_AUTO_COMPACT_WINDOW=${context}`);
   }
   lines.push(
-    'export CLAUDE_CODE_USE_BEDROCK=0 CLAUDE_CODE_USE_VERTEX=0 CLAUDE_CODE_USE_FOUNDRY=0',
+    'export CLAUDE_CODE_USE_BEDROCK=0 CLAUDE_CODE_USE_VERTEX=0 CLAUDE_CODE_USE_FOUNDRY=0 CLAUDE_CODE_AUTO_MODE_SERVER=0',
     'unset ANTHROPIC_API_KEY',
     `claude --disallowedTools WebSearch --model ${model} --permission-mode default`,
   );

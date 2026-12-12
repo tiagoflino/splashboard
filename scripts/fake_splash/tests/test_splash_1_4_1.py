@@ -100,10 +100,9 @@ def test_flint_reports_its_sliding_window_and_no_reasoning_switch():
     assert status["reasoning_switch"] is False
     assert status["vision"] is False and status["input_modalities"] == ["text"]
     window = status["kv"]["window"]
-    assert window["window_pages"] == 16 and window["trim"] is True
-    slim_page = status["memory_plan"]["budget"]["kv_window"]["slim_page_bytes"]
-    assert window["slim_bytes"] == window["slim_pages"] * slim_page
-    assert set(status["memory_plan"]["budget"]["kv_window"]) == {"slim_page_bytes", "floor_pages"}
+    # 1.8.0 removed --kv-window-trim and the Full/Slim page counts.
+    assert window["window_pages"] == 16 and "trim" not in window and window["window_units"] >= 1
+    assert set(status["memory_plan"]["budget"]["kv_window"]) == {"floor_pages"}
     model = status["memory_plan"]["model"]
     assert (model["attention_layers"], model["kv_heads"], model["head_dimension"]) == (49, 4, 128)
     if ENGINE.exists():

@@ -102,13 +102,16 @@ def selection_link(
     revision: str | None = None,
     language_only: bool = False,
     draft_model: str | None = None,
+    draft_revision: str | None = None,
 ) -> Path:
-    """install/models.py `selection_link`, byte for byte."""
+    """install/models.py `selection_link`, byte for byte. A draft revision (Splash
+    1.8.0) joins the hash only where one is given."""
     repo_id, variant = p.split_model_id(model_id)
-    if revision or language_only or draft_model:
-        selection = json.dumps(
-            [model_id, revision, language_only, draft_model], separators=(",", ":")
-        )
+    if revision or language_only or draft_model or draft_revision:
+        options: list[object] = [model_id, revision, language_only, draft_model]
+        if draft_revision:
+            options.append(draft_revision)
+        selection = json.dumps(options, separators=(",", ":"))
         return models_root / ".selections" / hashlib.sha256(selection.encode()).hexdigest()
     if variant is None:
         return models_root / repo_id

@@ -237,11 +237,11 @@ def test_reasoning_switch_and_kv_window_come_from_status(app: Any) -> None:
     status = base_status(
         reasoning_switch=False,
         kv__window={
-            "trim": True,
-            "full_pages": 20,
-            "slim_pages": 10,
-            "slim_bytes": 4_730_880,
-            "trimmed_pages": 10,
+            "window_pages": 16,
+            "pinned_blocks": 4,
+            "window_units": 6,
+            "upgrades": 0,
+            "refused_states": 0,
         },
     )
     assert st.reasoning_switch(status) is False
@@ -249,16 +249,16 @@ def test_reasoning_switch_and_kv_window_come_from_status(app: Any) -> None:
     hub = app.state.manager.metrics
     assert isinstance(hub, MetricsHub)
     kv = hub.derive(status, 100.0).kv
-    assert (kv.window_trim, kv.window_full_pages, kv.window_slim_pages) == (True, 20, 10)
-    assert kv.window_slim_bytes == 4_730_880 and kv.window_trimmed_pages == 10
+    # Splash 1.8.0's window: no Full/Slim pages any more, its units instead.
+    assert (kv.window_pages, kv.window_pinned_blocks, kv.window_units) == (16, 4, 6)
     plain = hub.derive(base_status(), 101.0).kv
-    assert plain.window_slim_pages is None and plain.window_trim is None
+    assert plain.window_units is None and plain.window_pages is None
 
 
 # --- settings and presets -----------------------------------------------------
 
 
-def test_a_flint_context_past_its_window_is_refused_and_reasoning_settings_warn() -> None:
+def test_a_flint_context_past_its_window_is_refused_and_a_thinking_budget_applies() -> None:
     result = validate_document(
         {
             "version": 4,
@@ -266,7 +266,10 @@ def test_a_flint_context_past_its_window_is_refused_and_reasoning_settings_warn(
         }
     )
     assert [(i.key, i.code) for i in result.errors] == [("serve.max_context", "family_context")]
-    assert ("serve.thinking_token_budget", "ignored") in [(i.key, i.code) for i in result.warnings]
+    # From Splash 1.8.0 Flint follows a thinking budget, so it is no longer ignored.
+    assert ("serve.thinking_token_budget", "ignored") not in [
+        (i.key, i.code) for i in result.warnings
+    ]
 
 
 def test_a_global_context_past_flint_s_window_only_warns_on_flint() -> None:

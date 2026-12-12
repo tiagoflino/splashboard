@@ -20,6 +20,7 @@ Severity = Literal["error", "warning"]
 # (serve_options.py check_serve_arguments).
 PERSISTENT_NEEDS_CACHE = "--persistent-cache needs the SSD cache --max-cache-disk 0 turns off"
 WRITES_NEED_CACHE = "--max-cache-disk-writes needs the SSD cache --max-cache-disk 0 turns off"
+HISTORY_NEEDS_CACHE = "--cache-history-spacing needs the SSD cache --max-cache-disk 0 turns off"
 # server/serve_options.py check_serve_arguments: --reasoning-effort sets every
 # request's effort, which leaves --default-reasoning-effort (requests that set none)
 # nothing to default.
@@ -33,36 +34,55 @@ STATE_BF16_TRADEOFF = "Results differ from fp32 in the last bits"
 # context"); a block-sparse model's context also follows the SSD cache's volume.
 YARN_TRADEOFF = (
     "Past 256K Splash turns on YaRN, which is static: it changes answers at every "
-    "length, and each such context keeps its own persistent cache. A "
-    "Qwen3.8-Flash-Next model's context also follows the free space of the SSD "
+    "length, and each such context keeps its own persistent cache. Qwen4-35B-A3B "
+    "serves 1,048,576 tokens natively, without YaRN; a block-sparse model's context "
+    "(Qwen3.8-Flash-Next, Qwen4-35B-A3B) also follows the free space of the SSD "
     "cache's disk, and Flint serves at most 256K"
 )
+# Families whose own window is past 256K, so a longer context there is no YaRN.
+NATIVE_LONG_CONTEXT_FAMILIES = frozenset({"Qwen4-35B-A3B", "Inkling-2-Mini"})
 # Flint decides each turn whether to reason (splash/DEVELOPMENT.md "Default
-# reasoning effort", 1.4.1): a request's effort, enable_thinking and a thinking
-# budget change nothing for it.
+# reasoning effort", 1.4.1): a request's effort and enable_thinking change nothing
+# for it. From 1.8.0 a thinking budget caps the reasoning Flint and Inkling 2 open
+# themselves (`needs="thinking_budget"`), so only the options whose fact a family
+# lacks are inert (serve_options.py `needs`, families.py `option_report`).
 REASONING_IGNORED = (
     "Flint decides each turn whether to reason, so this setting changes nothing for it"
 )
-# A family whose request-side reasoning switches do nothing, and what a warning says
-# (splash/server/chat_format.py `prompt_switches_reasoning`, 1.7.0). Inkling-2-Mini's
-# template still carries a request's effort to the model, so only the thinking budget
-# and end text are inert there.
+STRICT_THINKING_IGNORED = (
+    "{family} opens its own reasoning, so Finish thinking changes nothing for it: it "
+    "applies to models whose prompt opens the reasoning (the Qwen families)"
+)
+# A family whose settings do nothing, and what a warning says.
 SELF_REASONING_FAMILIES: dict[str, tuple[tuple[str, ...], str]] = {
-    "Flint": (
-        ("default_reasoning_effort", "thinking_token_budget", "thinking_end_text"),
-        REASONING_IGNORED,
-    ),
-    "Inkling-2-Mini": (
-        ("thinking_token_budget", "thinking_end_text"),
-        "Inkling-2-Mini opens its own reasoning and ends it when it decides, so this "
-        "setting changes nothing for it",
-    ),
+    "Flint": (("default_reasoning_effort", "reasoning_effort"), REASONING_IGNORED),
 }
+# --strict-thinking needs a prompt that opens the reasoning (`prompt_switches_reasoning`).
+OWN_REASONING_FAMILIES = frozenset({"Flint", "Inkling-2-Mini"})
+# --loop-adapter runs a looped Qwen4 adapter's passes (families.py `loops`).
+LOOP_FAMILIES = frozenset({"Qwen4-35B-A3B"})
+LOOP_ADAPTER_IGNORED = "Only Qwen4-35B-A3B runs a loop adapter; other models ignore it"
+# --ple-file-cache acts on a model with a PLE table (`ple_table`).
+PLE_FAMILIES = frozenset({"Qwen3.8-Flash-Next", "Qwen4-35B-A3B"})
+
+
+def nvfp4_refusal(model_id: str) -> str | None:
+    """Splash's refusal of --kv-format nvfp4 for a model of another family
+    (runtime/model/ModelDescriptor.mm `kvFormatRefusal`), by the name's family; None
+    for Qwen4-35B-A3B and for a name whose family is unknown (the engine decides)."""
+    family = family_guess(model_id.partition(p.VARIANT_SEPARATOR)[0])
+    if family is None or family in p.NVFP4_KV_FAMILIES:
+        return None
+    return (
+        "--kv-format nvfp4 is the KV format Qwen4-35B-A3B was trained with; "
+        f"{family} takes int8 or bf16"
+    )
 
 
 def family_context_cap(model_id: str) -> int | None:
-    """The most context the model's family serves when YaRN cannot stretch it
-    (Flint's 262,144), by the name's family; None for the others."""
+    """The most context the model's family serves (Flint's 262,144, Qwen4-35B-A3B's
+    1,048,576, the others' 1,010,000 with YaRN), by the name's family; None when the
+    name tells no family."""
     family = family_guess(model_id.partition(p.VARIANT_SEPARATOR)[0])
     return FAMILY_MAX_CONTEXT.get(family or "")
 
@@ -100,6 +120,13 @@ MANAGED_FLAGS = frozenset(
         "--chat-template-file",
         "--max-concurrent-requests",
         "--reasoning-effort",
+        "--weights",
+        "--ple-file-cache",
+        "--cache-history-spacing",
+        "--strict-thinking",
+        "--shutdown-timeout",
+        "--draft-revision",
+        "--loop-adapter",
         "--expert-memory",
         "--ple-memory",
         "--sparse-kv-memory",
@@ -239,6 +266,15 @@ def cross_field_issues(doc: SettingsDocument, context: ValidationContext) -> Ite
         yield Issue(
             ("global", "serve", "max_cache_disk_writes"),
             WRITES_NEED_CACHE,
+            code="requires",
+        )
+    if cache_bytes == 0 and (
+        p.parse_cache_history_spacing(serve.cache_history_spacing)
+        != p.DEFAULT_CACHE_HISTORY_SPACING
+    ):
+        yield Issue(
+            ("global", "serve", "cache_history_spacing"),
+            HISTORY_NEEDS_CACHE,
             code="requires",
         )
     if cache_bytes is not None and 0 < cache_bytes < max(MIN_USEFUL_CACHE_DISK.values()):
@@ -398,6 +434,8 @@ def _model_issues(doc: SettingsDocument, model_id: str) -> Iterable[Issue]:
             severity="warning",
             code="tradeoff",
         )
+    if values["serve.kv_format"].value == "nvfp4" and (refusal := nvfp4_refusal(model_id)):
+        yield Issue((*base, "kv_format"), refusal, code="family_kv_format")
     state = values["serve.state_format"]
     if state.source == "model" and state.value == "bf16":
         yield Issue(
@@ -418,15 +456,33 @@ def _model_issues(doc: SettingsDocument, model_id: str) -> Iterable[Issue]:
             severity="error" if context.source == "model" else "warning",
             code="family_context",
         )
-    elif context.source == "model" and _is_yarn(context.value):
+    elif (
+        context.source == "model"
+        and _is_yarn(context.value)
+        and family_guess(model_id.partition(p.VARIANT_SEPARATOR)[0])
+        not in NATIVE_LONG_CONTEXT_FAMILIES
+    ):
         yield Issue((*base, "max_context"), YARN_TRADEOFF, severity="warning", code="yarn")
-    if family_guess(model_id.partition(p.VARIANT_SEPARATOR)[0]) in SELF_REASONING_FAMILIES:
-        family = family_guess(model_id.partition(p.VARIANT_SEPARATOR)[0]) or ""
+    family = family_guess(model_id.partition(p.VARIANT_SEPARATOR)[0])
+    if family in SELF_REASONING_FAMILIES:
         keys, message = SELF_REASONING_FAMILIES[family]
         for key in keys:
             value = values[f"serve.{key}"]
             if value.source == "model" and value.value is not None:
                 yield Issue((*base, key), message, severity="warning", code="ignored")
+    strict = values["serve.strict_thinking"]
+    if family in OWN_REASONING_FAMILIES and strict.source == "model" and strict.value:
+        yield Issue(
+            (*base, "strict_thinking"),
+            STRICT_THINKING_IGNORED.format(family=family),
+            severity="warning",
+            code="ignored",
+        )
+    adapter = values["serve.loop_adapter"]
+    if family is not None and family not in LOOP_FAMILIES and adapter.value:
+        yield Issue(
+            (*base, "loop_adapter"), LOOP_ADAPTER_IGNORED, severity="warning", code="ignored"
+        )
     sparse = values["serve.sparse_kv_memory"]
     if (
         sparse.source == "model"

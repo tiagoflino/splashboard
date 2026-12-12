@@ -74,6 +74,8 @@ _COMPARE: dict[str, Any] = {
     "serve.sparse_kv_memory": p.parse_sparse_kv_memory,
     "serve.max_request_size": p.parse_request_size,
     "serve.idle_release": p.parse_idle_release,
+    "serve.cache_history_spacing": p.parse_cache_history_spacing,
+    "serve.shutdown_timeout": p.parse_shutdown_timeout,
 }
 
 
@@ -167,10 +169,17 @@ class EffectiveServe:
     sparse_kv_memory: str = "auto"
     verify_rows: str = "auto"
     cached_states: str = "int8"
-    activations: str = "auto"
+    activations: str = "default"
     chat_template_file: str | None = None
     max_concurrent_requests: int = 4
     reasoning_effort: str | None = None
+    weights: str = "original"
+    ple_file_cache: bool = False
+    cache_history_spacing: str = "8K"
+    strict_thinking: bool = False
+    shutdown_timeout: str = "5"
+    draft_revision: str | None = None
+    loop_adapter: str | None = None
 
 
 def effective_serve(doc: SettingsDocument, model_id: str) -> EffectiveServe:
@@ -214,6 +223,13 @@ def effective_serve(doc: SettingsDocument, model_id: str) -> EffectiveServe:
         chat_template_file=v("serve.chat_template_file"),
         max_concurrent_requests=int(v("serve.max_concurrent_requests")),
         reasoning_effort=v("serve.reasoning_effort"),
+        weights=str(v("serve.weights")),
+        ple_file_cache=bool(v("serve.ple_file_cache")),
+        cache_history_spacing=str(v("serve.cache_history_spacing")),
+        strict_thinking=bool(v("serve.strict_thinking")),
+        shutdown_timeout=str(v("serve.shutdown_timeout")),
+        draft_revision=v("serve.draft_revision"),
+        loop_adapter=v("serve.loop_adapter"),
     )
 
 

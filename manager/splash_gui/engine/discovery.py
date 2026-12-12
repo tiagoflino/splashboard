@@ -39,11 +39,16 @@ ENTRY_POINT_MARKER = "from splash_gui.cli import"
 # `--reasoning-effort`, `--chat-template-file`, `--recalibrate-ane` and a UNIX socket
 # `--host`, the SSD cache's hourly and daily write totals and its read breakdown,
 # and give `--verify-rows` every family. Their installer's `select_vision` takes the
-# family, which the model checks reach through `inspect_target`.
-SUPPORTED_MIN = (1, 7, 3)
-SUPPORTED_BELOW = (1, 8, 0)
-SUPPORTED_RANGE = ">=1.7.3 <1.8.0"
-# The lowest supported version as people read it, "1.7.3".
+# family, which the model checks reach through `inspect_target`. 1.7.4 to 1.8.0 add
+# Qwen4-35B-A3B (a 1,048,576-token window), `--weights`, `--shutdown-timeout`,
+# `--draft-revision`, `--cache-history-spacing`, `--strict-thinking`, `--loop-adapter`,
+# `--ple-file-cache` and 4-bit KV, give `--thinking-token-budget` to Inkling 2 and
+# Flint, default Inkling 2's and Qwen4's activations to bf16, drop `kv.window.trim`
+# and its page counts from /status, and change the installer's helpers again.
+SUPPORTED_MIN = (1, 8, 0)
+SUPPORTED_BELOW = (1, 9, 0)
+SUPPORTED_RANGE = ">=1.8.0 <1.9.0"
+# The lowest supported version as people read it, "1.8.0".
 SUPPORTED_MIN_TEXT = ".".join(map(str, SUPPORTED_MIN))
 BREW_TIMEOUT_S = 10
 VERSION_TIMEOUT_S = 15

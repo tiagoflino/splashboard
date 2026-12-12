@@ -427,7 +427,8 @@ def test_variant_labels_resolve_with_splash_s_own_selector(tmp_path):
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout) == ["Q4_0", "UD-Q4_K_M", "UD-Q4_K_XL", "imatrix_unsloth"]
+    # From Splash 1.7.6 an importance matrix is never a GGUF target.
+    assert json.loads(result.stdout) == ["Q4_0", "UD-Q4_K_M", "UD-Q4_K_XL"]
 
 
 def test_a_split_gguf_at_a_repository_s_root_is_one_variant():
@@ -523,9 +524,10 @@ def test_a_lone_root_gguf_beside_split_folders_gets_a_variant_splash_resolves():
     assert json.loads(result.stdout) == ["Q4_K_M", ["Model-Q4_K_M.gguf"]]
 
 
-def test_an_mtp_head_inside_a_variant_folder_makes_splash_refuse_it():
-    """Splash's `split_gguf` leaves out only projectors, so an MTP head in Q8_0/
-    is a part that is no part; a folder of MTP heads alone is no variant."""
+def test_an_mtp_head_inside_a_variant_folder_is_left_out():
+    """From Splash 1.7.6 a variant's folder leaves out MTP heads as it leaves out
+    projectors, so Q8_0/ is its split GGUF; a folder of MTP heads alone is no
+    variant."""
     from splash_gui.models import catalog as cat
 
     files: dict[str, int | None] = {
@@ -537,7 +539,7 @@ def test_an_mtp_head_inside_a_variant_folder_makes_splash_refuse_it():
     }
     variants = {v.name: v for v in cat.gguf_variants("owner/Model-GGUF", files)}
     assert set(variants) == {"Q8_0", "Q4_0"}
-    assert "mtp-Model-Q8_0.gguf" in (variants["Q8_0"].unloadable or "")
+    assert variants["Q8_0"].unloadable is None and len(variants["Q8_0"].files) == 2
     assert variants["Q4_0"].unloadable is None
 
 
@@ -627,7 +629,7 @@ def test_the_likely_recommended_variant_is_checked_and_shown_first(hub_harness, 
     # The snapshot: the whole table at once, nothing checked yet.
     _, _, snapshot = events[0]
     assert snapshot["badge"] == "checking" and snapshot["first_variant"] == "UD-Q4_K_M"
-    assert len(snapshot["variants"]) == 9 and checked(snapshot) == {}
+    assert len(snapshot["variants"]) == 8 and checked(snapshot) == {}
     assert sorted(snapshot["pending"]) == sorted(v["name"] for v in snapshot["variants"])
 
     # The first verdict is the likely pick's, alone, and it already decides the badge.
@@ -635,7 +637,7 @@ def test_the_likely_recommended_variant_is_checked_and_shown_first(hub_harness, 
     first = progress[0][2]
     assert checked(first) == {"UD-Q4_K_M": True}, checked(first)
     assert first["badge"] == "compatible" and first["recommended_variant"] == "UD-Q4_K_M"
-    assert len(first["pending"]) == 8 and "UD-Q4_K_M" not in first["pending"]
+    assert len(first["pending"]) == 7 and "UD-Q4_K_M" not in first["pending"]
 
     # The rest fill in afterwards, and the stream ends complete.
     assert len(progress) >= 2, "the other variants must arrive as further events"
@@ -643,10 +645,11 @@ def test_the_likely_recommended_variant_is_checked_and_shown_first(hub_harness, 
     assert result["pending"] == [] and result["badge"] == "compatible"
     assert result["recommended_variant"] == "UD-Q4_K_M"
     verdicts = checked(result)
-    assert len(verdicts) == 9
+    # From Splash 1.7.6 the importance matrix is no target, so no variant.
+    assert len(verdicts) == 8 and "imatrix_unsloth" not in verdicts
     # Splash 1.3.2 refuses only a whole unquantized model: UD-Q8_K_XL loads.
-    assert verdicts["BF16"] is False and verdicts["imatrix_unsloth"] is False
-    assert all(verdicts[n] for n in verdicts if n not in ("BF16", "imatrix_unsloth"))
+    assert verdicts["BF16"] is False
+    assert all(verdicts[n] for n in verdicts if n != "BF16")
     # The download plan is for the variant that was checked first.
     assert result["download_plan"]["variant"] is None
     assert any(f["name"].endswith("-UD-Q4_K_M.gguf") for f in result["download_plan"]["files"])
@@ -703,7 +706,7 @@ def test_verdicts_are_stored_per_variant_and_reused(hub_harness, monkeypatch):
     events = stream_inspect(harness, MANY, refresh=False)
     assert checked(events[0][2]) == {"Q8_0": True}, "the stored verdict is in the snapshot"
     result = events[-1][2]
-    assert result["cached"] is False and len(checked(result)) == 9
+    assert result["cached"] is False and len(checked(result)) == 8
     # The catalog shows Splash's own verdicts once they are stored.
     catalog = harness.client.get("/api/admin/catalog").json()
     rows = [e for f in catalog["families"] for g in f["groups"] for e in g["entries"]]

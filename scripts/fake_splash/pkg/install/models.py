@@ -355,6 +355,8 @@ def family_of(repo_id: str):
         return by_name["Flint"]
     if "inkling" in name:
         return by_name["Inkling-2-Mini"]
+    if "qwen4" in name:
+        return by_name["Qwen4-35B-A3B"]
     # Ornith-1.5-122B is a fine-tune of Qwen3.5-122B-A10B, and that family (1.4.1).
     if "122b" in name:
         return by_name["Qwen3.5-122B-A10B"]

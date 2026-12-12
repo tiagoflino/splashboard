@@ -2048,7 +2048,33 @@ def settings_from_args(args) -> ServeSettings:
         activations=args.activations,
         max_concurrent_requests=args.max_concurrent_requests,
         chat_template_file=args.chat_template_file,
+        weights=args.weights,
+        ple_file_cache=args.ple_file_cache,
+        cache_history_spacing=args.cache_history_spacing,
+        strict_thinking=args.strict_thinking,
+        shutdown_timeout=args.shutdown_timeout,
+        loop_adapter=args.loop_adapter,
     )
+
+
+def _drain(server, engine, seconds: float) -> None:
+    """server/server.py _drain (1.8.0): the first stop signal lets the requests the
+    engine runs finish within --shutdown-timeout while the server answers new ones
+    with 503 server_shutdown; a second signal stops at once."""
+    print_status(f"Stopping · running requests get up to {seconds:g} s to finish; a second stop signal ends them now")
+
+    def finish() -> None:
+        try:
+            left = engine.drain(seconds)
+            if left:
+                print_status(
+                    f"Stopping · {left} request{'s' if left != 1 else ''} still running after {seconds:g} s end now"
+                )
+        finally:
+            server.shutdown()
+
+    threading.Thread(target=finish, name="splash-drain", daemon=True).start()
+    server.serve_forever()
 
 
 def serve(args, argv: list[str]) -> int:
@@ -2107,8 +2133,15 @@ def serve(args, argv: list[str]) -> int:
         # server/server.py's accept loop returns on OSError (a client that reset
         # before its connection was accepted), and the server stops as if asked; a
         # stop after Ready is not a startup failure.
-        with contextlib.suppress(OSError):
-            server.serve_forever()
+        try:
+            with contextlib.suppress(OSError):
+                server.serve_forever()
+        except KeyboardInterrupt:
+            # 1.8.0: a stop signal drains first unless --shutdown-timeout is 0.
+            if not args.shutdown_timeout:
+                raise
+            with contextlib.suppress(OSError):
+                _drain(server, engine, args.shutdown_timeout)
     except StartupFailed as error:
         print_status(f"Error · {error}", error=True)
         exit_code = 1
